@@ -19,7 +19,7 @@ enum APIEnvironment: String {
         get {
             guard let raw = UserDefaults.standard.string(forKey: storageKey),
                   let value = APIEnvironment(rawValue: raw) else {
-                return .development
+                return .production
             }
             return value
         }
