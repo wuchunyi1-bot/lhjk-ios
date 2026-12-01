@@ -6,6 +6,8 @@ struct BleWeightStatus: Equatable {
     var metric: String = "weight"
     var bound: Bool
     var connected: Bool
+    /// 本次体重页扫描已经收到绑定设备的广播
+    var reached: Bool
     var deviceName: String
     var lastSyncAt: String
 
@@ -14,6 +16,7 @@ struct BleWeightStatus: Equatable {
             "metric": metric,
             "bound": bound,
             "connected": connected,
+            "reached": reached,
             "deviceName": deviceName,
             "lastSyncAt": lastSyncAt,
         ]
@@ -86,11 +89,8 @@ final class ScaleBleSessionService {
     private var serverBindingState: ServerWeightBindingState?
     private var bluetoothStateCancellable: AnyCancellable?
     private var isReportingMonitor = false
-    /// 本次测量完成后暂停自动启扫，直到用户点横条「点击重试」或离开体重模块
-    private var autoScanPausedUntilUserRetry = false
-    /// 体重 H5：开扫后未收到绑定设备广播则超时停扫
-    private var scanTimeoutTask: Task<Void, Never>?
-    private static let weightHostScanTimeoutNanoseconds: UInt64 = 30_000_000_000
+    /// 当前这次体重页扫描是否已经收到绑定设备的广播
+    private var weightHostReached = false
 
     private let lastLockedStorageKey = "fd_okok_last_locked_scale"
     private let boundMacStorageKey = "fd_okok_bound_mac"
@@ -107,8 +107,14 @@ final class ScaleBleSessionService {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
                 guard let self else { return }
-                if state == .unauthorized || state == .poweredOff {
+                switch state {
+                case .poweredOff, .unauthorized, .unsupported:
                     self.emitError(code: "bluetooth_unavailable", message: self.errorMessage(for: state))
+                    if self.isActive {
+                        self.stopSession()
+                    }
+                default:
+                    break
                 }
                 self.publishStatus()
             }
@@ -136,22 +142,32 @@ final class ScaleBleSessionService {
         }
     }
 
-    /// 体重 H5 进页：先查绑定设备，仅在有 MAC 且未暂停自动启扫时开扫
-    func prepareWeightHostSession() async {
-        if autoScanPausedUntilUserRetry {
-            print("[Scale-BLL] prepareWeightHostSession skipped — waiting for user retry after measurement")
-            stopSession()
+    /// 体重 H5 进页：已绑定且有 MAC 就按该 MAC 持续扫描。绑定页正在扫时不抢扫描。
+    /// `shouldStart` 在查询绑定结束后、真正开扫前于主线程再判断一次（前台、页面还在、绑定页未占用）。
+    func prepareWeightHostSession(shouldStart: (@MainActor () -> Bool)? = nil) async {
+        if isActive, sessionContext == .deviceBind {
+            print("[Scale-BLL] prepareWeightHostSession skipped — bind page owns scan")
             publishStatus()
             return
         }
         let hasDevice = await refreshBindingState()
+        let allowed = await MainActor.run { shouldStart?() ?? true }
+        guard allowed else {
+            print("[Scale-BLL] prepareWeightHostSession aborted — host no longer wants scan")
+            return
+        }
+        if isActive, sessionContext == .deviceBind {
+            print("[Scale-BLL] prepareWeightHostSession skipped after refresh — bind page owns scan")
+            publishStatus()
+            return
+        }
         if hasDevice, preferredMacFilter != nil {
             startSession(context: .weightH5Host)
         } else {
             if hasDevice {
                 print("[Scale-BLL] skip scan — getEquipmentByOne missing MAC")
             }
-            stopSession()
+            stopWeightHostScanIfActive()
         }
     }
 
@@ -160,6 +176,11 @@ final class ScaleBleSessionService {
     func startSession(context: ScaleSessionContext = .weightH5Host, restart: Bool = false) {
         if isReportingMonitor {
             print("[Scale-BLL] startSession ignored — saveOrUpdateMonitorData in flight")
+            publishStatus()
+            return
+        }
+        if context == .weightH5Host, isActive, sessionContext == .deviceBind, !restart {
+            print("[Scale-BLL] startSession ignored — bind page owns scan")
             publishStatus()
             return
         }
@@ -185,6 +206,9 @@ final class ScaleBleSessionService {
             return
         }
 
+        if context == .weightH5Host {
+            weightHostReached = false
+        }
         isActive = true
 
         guard let h = BLEDeviceRegistry.shared.handler(for: .okokBroadcastScale) as? OKOKBroadcastScaleHandler else {
@@ -205,12 +229,15 @@ final class ScaleBleSessionService {
         print("[Scale-BLL] startSession context=\(context) macFilter=\(macHint) — begin broadcast scan")
         h.start(bluetooth: bluetooth)
         publishStatus()
-        scheduleWeightHostScanTimeoutIfNeeded()
     }
 
     func stopSession() {
-        cancelWeightHostScanTimeout()
-        guard isActive else { return }
+        let wasReached = weightHostReached
+        weightHostReached = false
+        guard isActive else {
+            if wasReached { publishStatus() }
+            return
+        }
         print("[Scale-BLL] stopSession")
         isActive = false
         cancellables.removeAll()
@@ -220,16 +247,25 @@ final class ScaleBleSessionService {
         publishStatus()
     }
 
-    /// 横条「点击重试」：清除测量后暂停标记并重新启扫
+    /// 只停体重页自己的扫描，不打断绑定页扫描
+    func stopWeightHostScanIfActive() {
+        guard isActive, sessionContext == .weightH5Host else { return }
+        stopSession()
+    }
+
+    /// 只停绑定页扫描，避免离开绑定页时停掉已经恢复的体重页扫描
+    func stopBindScanIfActive() {
+        guard isActive, sessionContext == .deviceBind else { return }
+        stopSession()
+    }
+
+    /// 横条重新进入体重页时恢复扫描
     func resumeScanAfterUserRetry() async {
-        autoScanPausedUntilUserRetry = false
         await prepareWeightHostSession()
     }
 
-    /// 离开体重模块时调用，下次进页可自动启扫
-    func clearAutoScanPause() {
-        autoScanPausedUntilUserRetry = false
-    }
+    /// 测量后不再暂停自动扫描，保留给报告页调用
+    func clearAutoScanPause() {}
 
     /// 供 Bridge `ble.getStatus`
     func statusDictionary(metric: String = "weight") -> [String: Any] {
@@ -252,10 +288,12 @@ final class ScaleBleSessionService {
             deviceName = ""
         }
 
+        let poweredOn = bluetooth.state == .poweredOn
         return BleWeightStatus(
             metric: metric,
             bound: bound,
-            connected: isActive && bluetooth.state == .poweredOn,
+            connected: isActive && poweredOn,
+            reached: weightHostReached && isActive && sessionContext == .weightH5Host && poweredOn,
             deviceName: deviceName,
             lastSyncAt: formattedLastSyncAt()
         )
@@ -294,7 +332,7 @@ final class ScaleBleSessionService {
             lastDiscovery = discovery
             let packet = discovery.packet
             print("[Scale-BLL] 体脂秤[实时] \(discovery.identityLogLine)")
-            cancelWeightHostScanTimeout()
+            markWeightHostReachedIfNeeded()
             realtimePublisher.send(packet)
             publishStatus()
         case .locked(let discovery):
@@ -303,6 +341,7 @@ final class ScaleBleSessionService {
             lastDiscovery = discovery
             let packet = discovery.packet
             print("[Scale-BLL] 体脂秤[锁定] \(discovery.identityLogLine)")
+            markWeightHostReachedIfNeeded()
             lastLockedPacket = packet
             lockedPublisher.send(packet)
 
@@ -314,11 +353,6 @@ final class ScaleBleSessionService {
             persistLocally(discovery)
             if sessionContext == .measurePage {
                 bindDeviceLocally(from: discovery)
-            }
-            if sessionContext == .weightH5Host {
-                autoScanPausedUntilUserRetry = true
-                print("[Scale-BLL] weight H5 locked — stop broadcast scan immediately")
-                stopSession()
             }
             publishStatus()
             emitSynced(for: discovery)
@@ -485,23 +519,9 @@ final class ScaleBleSessionService {
         return formatter.string(from: date)
     }
 
-    private func scheduleWeightHostScanTimeoutIfNeeded() {
-        cancelWeightHostScanTimeout()
+    private func markWeightHostReachedIfNeeded() {
         guard sessionContext == .weightH5Host else { return }
-        scanTimeoutTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.weightHostScanTimeoutNanoseconds)
-            guard let self, !Task.isCancelled else { return }
-            await MainActor.run {
-                guard self.isActive, self.sessionContext == .weightH5Host else { return }
-                print("[Scale-BLL] weight H5 scan timeout 30s — stopSession")
-                self.stopSession()
-            }
-        }
-    }
-
-    private func cancelWeightHostScanTimeout() {
-        scanTimeoutTask?.cancel()
-        scanTimeoutTask = nil
+        weightHostReached = true
     }
 
     private func emitError(code: String, message: String) {

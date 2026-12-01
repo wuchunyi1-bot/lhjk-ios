@@ -17,11 +17,12 @@
 |----------|----------|
 | 绑定 `BOUND` | `UserDefaults` `fd_okok_bound_mac` / 首次锁定写入 |
 | 未绑定 `UNBOUND` | 无绑定 MAC 且无锁定历史 |
-| 连接 `CONNECTED` | `ScaleBleSessionService` 会话活跃 + 系统蓝牙 `poweredOn` |
-| 未连接 `DISCONNECTED` | 会话未启动或已 `stopSession` |
-| 搜索/连接动画 | 会话活跃时横条转圈（广播扫描中） |
-| 离开体重模块断连 | `WebViewController` `viewWillDisappear` → `WeightScaleBleStatusCoordinator.onDisappear` → `stopSession()` |
-| 测量锁定 | `OKOKScaleEvent.locked` → `saveOrUpdateMonitorData` 开始时 `stopSession()` + `ble.synced`（含 `monitorId`） |
+| 正在连接 | 已绑定且本次扫描还没收到匹配广播：横条「正在连接，请轻踩唤醒设备」 |
+| 已连接 | 本次扫描已收到匹配广播：横条「{设备名}·已连接」，直到这次扫描结束 |
+| 搜索动画 | 尚未扫到设备时横条转圈 |
+| 离开体重首页 / 进后台 / 关蓝牙 | 停止体重页扫描 |
+| 进入绑定页 | 停止体重页扫描；绑定页单独扫描。离开绑定页后若体重页还在则恢复 |
+| 测量锁定 | `OKOKScaleEvent.locked` → `saveOrUpdateMonitorData`，扫描不停止，`ble.synced`（含 `monitorId`） |
 | 设备管理入口 | 横条「去绑定」与已绑定点击 → `/health/scale/devices` |
 
 ## 架构
@@ -45,9 +46,8 @@ WebViewController (enablesWeightBle=true)
 |------|------|------|
 | 蓝牙不可用 | 提示开启蓝牙/权限 | 无跳转 |
 | `!bound` | 白卡：秤图标 +「您尚未绑定体脂秤」+ 描边「去绑定」（Figma `4449:11585`） | `/health/scale/devices` |
-| `bound && connected` | 白卡：转圈 +「正在连接，请轻踩唤醒设备」+ 右箭头（Figma `5126:7385`） | `/health/scale/devices` |
-| `bound && !connected` | 白卡：「{设备名}·未连接｜点击重试」+ 右箭头（Figma `5136:12244`） | 整卡 → `/health/scale/devices`；仅「点击重试」→ `resumeScanAfterUserRetry()` |
-| 体重 H5 开扫 30s 无匹配广播 | `stopSession()`，横条切未连接；点「点击重试」重新 30s | `resumeScanAfterUserRetry()` |
+| 已绑定且本次扫描已收到匹配广播 | 白卡：「{设备名}·已连接」+ 右箭头 | 整卡 → `/health/scale/devices` |
+| 已绑定但本次扫描还没收到广播 | 白卡：旋转图标、「正在连接，请轻踩唤醒设备」 | 持续扫描；不展示「未连接」 |
 
 ## Bridge 约定（不变字段）
 
@@ -115,8 +115,8 @@ pop 体重 H5 主页（不上报；锁定后才 saveWeightBluetoothMonitor）
 
 | 按钮 | 行为 |
 |------|------|
-| 保存 | 不再次保存；不删除；不清除 `autoScanPausedUntilUserRetry`；`pop` 回体重 H5 |
-| 重新测量 | `EquipmentBindService.deleteMonitorData` → 成功则 `clearAutoScanPause` 并 `pop`；失败 Toast 并停留 |
+| 保存 | 不再次保存；不删除；`pop` 回体重 H5，扫描按体重页规则继续 |
+| 重新测量 | `EquipmentBindService.deleteMonitorData` → 成功则 `pop`；失败 Toast 并停留 |
 
 ```
 WeightScaleResultViewController
@@ -128,4 +128,4 @@ EquipmentBindService.deleteMonitorData(monitorId)
 ## Risks
 
 - H5 若仍自绘横条可能重复 → 本期原生横条叠在 WebView 上方，H5 可后续隐藏自绘层
-- 体重子页（detail/add）各推一层 VC 时会短暂停扫再开扫 → 可接受；同模块内 hash 导航无影响
+- 体重页被非绑定页面盖住时扫描继续；进入绑定页会停掉体重页扫描，返回后再按 MAC 恢复。进后台或关闭蓝牙会停扫

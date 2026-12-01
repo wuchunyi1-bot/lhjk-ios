@@ -16,6 +16,8 @@ final class WeightScaleBleStatusCoordinator {
     private let equipmentBindService: EquipmentBindService
     private var appearTask: Task<Void, Never>?
     private var lastNavigatedMonitorId: String?
+    /// 体重首页还在，离开绑定页或回到前台后要恢复扫描
+    private var wantsScan = false
     private(set) var isVisible: Bool = true
 
     init(equipmentBindService: EquipmentBindService = AppContainer.shared.equipmentBindService) {
@@ -50,9 +52,27 @@ final class WeightScaleBleStatusCoordinator {
 
         AppContainer.shared.bluetoothManager.statePublisher
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
+            .sink { [weak self] state in
                 guard let self, self.isVisible else { return }
+                if state == .poweredOn {
+                    self.resumeScanIfWanted()
+                }
                 self.refreshBleStatusBar()
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.wantsScan else { return }
+                self.scaleService.stopWeightHostScanIfActive()
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.resumeScanIfWanted()
             }
             .store(in: &cancellables)
 
@@ -78,7 +98,7 @@ final class WeightScaleBleStatusCoordinator {
             bringStatusBarToFront()
             onAppear()
         } else {
-            onDisappear(isLeaving: false)
+            onDisappear(isLeaving: false, stopScan: true)
         }
     }
 
@@ -90,19 +110,39 @@ final class WeightScaleBleStatusCoordinator {
 
     func onAppear() {
         guard isVisible else { return }
+        wantsScan = true
         appearTask?.cancel()
         appearTask = Task { @MainActor [weak self] in
-            guard let self, self.isVisible else { return }
-            await self.scaleService.prepareWeightHostSession()
-            guard !Task.isCancelled, self.isVisible else { return }
+            guard let self, self.isVisible, self.wantsScan else { return }
+            guard !self.isBindPageCoveringHost() else { return }
+            await self.scaleService.prepareWeightHostSession { [weak self] in
+                guard let self else { return false }
+                return self.isVisible
+                    && self.wantsScan
+                    && !self.isBindPageCoveringHost()
+                    && UIApplication.shared.applicationState == .active
+            }
+            guard !Task.isCancelled, self.isVisible, self.wantsScan else { return }
             self.refreshBleStatusBar()
         }
     }
 
-    func onDisappear(isLeaving: Bool) {
+    /// 绑定页关掉后，体重页还在导航栈里就恢复按 MAC 扫描
+    func resumeAfterBindPage() {
+        resumeScanIfWanted()
+    }
+
+    /// - Parameters:
+    ///   - stopScan: 关掉体重页、离开体重首页，或进入绑定页时停扫
+    ///   - keepResumeRequest: 进入绑定页时先停扫，返回后还要恢复
+    func onDisappear(isLeaving: Bool, stopScan: Bool = true, keepResumeRequest: Bool = false) {
+        guard stopScan else { return }
         appearTask?.cancel()
         appearTask = nil
-        scaleService.stopSession()
+        if !keepResumeRequest {
+            wantsScan = false
+        }
+        scaleService.stopWeightHostScanIfActive()
         guard isLeaving else { return }
         lastNavigatedMonitorId = nil
         scaleService.clearAutoScanPause()
@@ -188,18 +228,18 @@ final class WeightScaleBleStatusCoordinator {
                     message: "您尚未绑定体脂秤",
                     actionTitle: "去绑定"
                 )
-            } else if status.connected {
+            } else if status.reached {
+                let name = status.deviceName.isEmpty ? "体脂秤" : status.deviceName
+                bleStatusBar.configure(
+                    style: .linked,
+                    message: "\(name)·已连接",
+                    actionTitle: nil
+                )
+            } else {
                 bleStatusBar.configure(
                     style: .listening,
                     message: "正在连接，请轻踩唤醒设备",
                     actionTitle: nil
-                )
-            } else {
-                let name = status.deviceName.isEmpty ? "体脂秤" : status.deviceName
-                bleStatusBar.configure(
-                    style: .disconnected,
-                    message: "\(name)·未连接",
-                    actionTitle: "点击重试"
                 )
             }
         default:
@@ -216,6 +256,16 @@ final class WeightScaleBleStatusCoordinator {
         guard let host = hostViewController else { return }
         guard AppContainer.shared.bluetoothManager.state == .poweredOn else { return }
         Router.shared.push("/health/scale/devices", from: host)
+    }
+
+    private func resumeScanIfWanted() {
+        guard wantsScan, isVisible else { return }
+        guard !isBindPageCoveringHost() else { return }
+        onAppear()
+    }
+
+    private func isBindPageCoveringHost() -> Bool {
+        hostViewController?.navigationController?.topViewController is ScaleDeviceBindViewController
     }
 
     private func handleRetryTap() {

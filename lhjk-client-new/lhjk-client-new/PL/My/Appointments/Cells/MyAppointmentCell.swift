@@ -21,6 +21,7 @@ final class MyAppointmentCell: UITableViewCell {
     private let dateLabel = UILabel()
     private let slotLabel = UILabel()
     private let timeRow = UIStackView()
+    private let descriptionLabel = UILabel()
     private let storeTitleLabel = UILabel()
     private let storeNameLabel = UILabel()
     private let addressLabel = UILabel()
@@ -69,6 +70,14 @@ final class MyAppointmentCell: UITableViewCell {
         slotLabel.text = item.timeText
         slotLabel.isHidden = item.timeText.isEmpty
         timeRow.isHidden = item.reserveDate.isEmpty && item.timeText.isEmpty
+
+        if let description = item.arrangingDescription {
+            descriptionLabel.isHidden = false
+            descriptionLabel.text = description
+        } else {
+            descriptionLabel.isHidden = true
+            descriptionLabel.text = nil
+        }
 
         storeNameLabel.text = item.hospitalName
         storeNameLabel.isHidden = item.hospitalName.isEmpty
@@ -169,6 +178,11 @@ final class MyAppointmentCell: UITableViewCell {
         timeRow.addArrangedSubview(timeTitleLabel)
         timeRow.addArrangedSubview(timeValues)
 
+        descriptionLabel.font = .fdFont(ofSize: 14, weight: .regular)
+        descriptionLabel.textColor = UIColor(hexString: "#1F2430")
+        descriptionLabel.numberOfLines = 0
+        descriptionLabel.isHidden = true
+
         fieldTitle(storeTitleLabel, text: "门店信息")
         storeNameLabel.font = .fdFont(ofSize: 14, weight: .medium)
         storeNameLabel.textColor = UIColor(hexString: "#1F2430")
@@ -198,7 +212,7 @@ final class MyAppointmentCell: UITableViewCell {
         actionsRow.addArrangedSubview(spacer)
         actionsRow.addArrangedSubview(actionsStack)
 
-        let body = UIStackView(arrangedSubviews: [header, durationRow, timeRow, storeRow, actionsRow])
+        let body = UIStackView(arrangedSubviews: [header, durationRow, descriptionLabel, timeRow, storeRow, actionsRow])
         body.axis = .vertical
         body.spacing = 10
         body.alignment = .fill

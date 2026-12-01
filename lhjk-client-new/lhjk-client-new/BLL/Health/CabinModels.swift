@@ -700,6 +700,8 @@ struct CabinAppointmentVO: Decodable, Equatable {
     let reserveDate: String
     let startTime: String
     let endTime: String
+    /// 服务说明。待安排列表展示，其他状态忽略。
+    let descriptionHTML: String
     /// 1 待安排，2 待确认，3 待服务，4 服务中，5 已完成，6 已取消，7 已过期。
     /// 待安排、待确认只出现在体检和就医协助。
     let status: Int?
@@ -733,6 +735,12 @@ struct CabinAppointmentVO: Decodable, Equatable {
         return "\(startTime)-\(endTime)"
     }
 
+    /// 待安排卡片上的说明。去掉 HTML 后的纯文本，其他状态不展示。
+    var arrangingDescription: String? {
+        guard status == 1 else { return nil }
+        return Self.plainDescription(descriptionHTML)
+    }
+
     /// 已完成、已取消、已过期可以再次预约。
     var canBookAgain: Bool {
         guard status == 5 || status == 6 || status == 7 else { return false }
@@ -757,7 +765,7 @@ struct CabinAppointmentVO: Decodable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, hospitalId, hospitalName, address, projectId, configId
-        case duration, reserveDate, startTime, endTime, status, businessType
+        case duration, reserveDate, startTime, endTime, status, businessType, description
     }
 
     init(from decoder: Decoder) throws {
@@ -774,6 +782,7 @@ struct CabinAppointmentVO: Decodable, Equatable {
         startTime = CabinJSON.string(c, .startTime) ?? ""
         endTime = CabinJSON.string(c, .endTime) ?? ""
         status = CabinJSON.int(c, .status)
+        descriptionHTML = CabinJSON.string(c, .description) ?? ""
         if let type = CabinJSON.int(c, .businessType) {
             businessType = type
         } else if status == 1 || status == 2 {
@@ -781,6 +790,19 @@ struct CabinAppointmentVO: Decodable, Equatable {
         } else {
             businessType = CabinService.cabinBusinessType
         }
+    }
+
+    private static func plainDescription(_ html: String) -> String? {
+        var text = html
+        text = text.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
+        text = text.replacingOccurrences(of: "</p>", with: "\n", options: .caseInsensitive)
+        text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        text = text.replacingOccurrences(of: "&nbsp;", with: " ")
+        text = text.replacingOccurrences(of: "&amp;", with: "&")
+        text = text.replacingOccurrences(of: "&lt;", with: "<")
+        text = text.replacingOccurrences(of: "&gt;", with: ">")
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 

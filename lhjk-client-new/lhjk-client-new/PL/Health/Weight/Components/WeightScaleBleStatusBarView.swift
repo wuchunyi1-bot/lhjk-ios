@@ -7,6 +7,7 @@ final class WeightScaleBleStatusBarView: UIControl {
     enum Style {
         case unbound
         case listening
+        case linked
         case disconnected
         case bluetoothUnavailable
     }
@@ -59,6 +60,15 @@ final class WeightScaleBleStatusBarView: UIControl {
         case .listening:
             applyIcon(named: "weight_ble_connecting", size: 24)
             startConnectingSpin()
+            bindActionView.isHidden = true
+            separatorLabel.isHidden = true
+            retryButton.isHidden = true
+            chevronView.isHidden = false
+            accessoryStack.isHidden = false
+            isUserInteractionEnabled = true
+
+        case .linked:
+            applyIcon(named: "weight_ble_unbound_scale", size: 24)
             bindActionView.isHidden = true
             separatorLabel.isHidden = true
             retryButton.isHidden = true

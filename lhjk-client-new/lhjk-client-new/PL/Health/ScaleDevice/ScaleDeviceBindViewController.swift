@@ -50,6 +50,7 @@ final class ScaleDeviceBindViewController: BaseViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         viewModel.start()
+        observeAppLifecycleForScan()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -71,7 +72,32 @@ final class ScaleDeviceBindViewController: BaseViewController {
         stopScaleBreathing()
         if isMovingFromParent || isBeingDismissed {
             viewModel.onLeave()
+            resumeUnderlyingWeightScan()
         }
+    }
+
+    private func observeAppLifecycleForScan() {
+        NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.navigationController?.topViewController === self else { return }
+                self.viewModel.pauseScanForBackground()
+            }
+            .store(in: &cancellables)
+
+        NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.navigationController?.topViewController === self else { return }
+                self.viewModel.resumeSearchAfterForeground()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func resumeUnderlyingWeightScan() {
+        navigationController?.viewControllers
+            .compactMap { $0 as? WebViewController }
+            .forEach { $0.resumeWeightHostScanAfterBindPage() }
     }
 
     deinit {
@@ -190,10 +216,7 @@ final class ScaleDeviceBindViewController: BaseViewController {
                 }
                 switch finish {
                 case .success:
-                    self.showToast("设备绑定成功")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                        self.popToWeightHost()
-                    }
+                    self.popToWeightHost()
                 case .alreadyBound:
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                         self.popToWeightHost()

@@ -227,11 +227,7 @@ Hero 区下方 SHALL 在 tableHeaderView 内展示会员卡入口卡片。
 - 「长辈版」行 — UISwitch toggle，切换全局适老化模式，开关状态持久化到 UserDefaults，切换时 Toast 提示
 - 「清理缓存」行 — 展示当前缓存大小，点击清理并 Toast 提示成功
 
-### Card 3: 合规清单
-- 「个人信息收集清单」行 → 弹出 dialog 展示清单内容
-- 「第三方信息共享清单」行 → 弹出 dialog 展示清单内容
-
-### Card 4: 关于
+### Card 3: 关于
 - 「关于我们」行 → push `/me/settings/about`
 
 ### Bottom: 退出登录

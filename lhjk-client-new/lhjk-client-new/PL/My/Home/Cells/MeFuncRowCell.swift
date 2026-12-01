@@ -91,6 +91,8 @@ final class MeHealthManagementCardView: UIView {
         titleLbl.text = row.title
         titleLbl.font = .fdMyBody
         titleLbl.textColor = UIColor(hexString: "#1F2942")
+        titleLbl.setContentHuggingPriority(.required, for: .horizontal)
+        titleLbl.setContentCompressionResistancePriority(.required, for: .horizontal)
         button.addSubview(titleLbl)
         titleLbl.snp.makeConstraints {
             $0.leading.equalTo(iconView.snp.trailing).offset(10)
@@ -112,6 +114,8 @@ final class MeHealthManagementCardView: UIView {
             detailLbl.font = .fdFont(ofSize: 15, weight: .regular)
             detailLbl.textColor = UIColor(hexString: "#717885")
             detailLbl.textAlignment = .right
+            detailLbl.lineBreakMode = .byTruncatingTail
+            detailLbl.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             button.addSubview(detailLbl)
             detailLbl.snp.makeConstraints {
                 $0.trailing.equalTo(arrow.snp.leading).offset(-4)

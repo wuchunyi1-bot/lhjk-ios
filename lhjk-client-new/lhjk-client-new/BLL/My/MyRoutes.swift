@@ -153,8 +153,6 @@ enum MyRoutes {
         r.register(path: "/auth/agreement/user") { _ in AgreementDetailViewController.make(docType: "user") }
         r.register(path: "/auth/agreement/privacy") { _ in AgreementDetailViewController.make(docType: "privacy") }
         r.register(path: "/auth/agreement/consent") { _ in AgreementDetailViewController.make(docType: "consent") }
-        r.register(path: "/auth/agreement/personal-info") { _ in AgreementDetailViewController.make(docType: "personal-info") }
-        r.register(path: "/auth/agreement/third-party-sharing") { _ in AgreementDetailViewController.make(docType: "third-party-sharing") }
         r.register(path: "/auth/agreement/member-service") { _ in AgreementDetailViewController.make(docType: "member-service") }
         r.register(path: "/auth/agreement/benefit-card") { _ in AgreementDetailViewController.make(docType: "benefit-card") }
 

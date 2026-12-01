@@ -87,9 +87,9 @@ static func authenticatedMetricURL(
 
 ### 6. H5 返回栈
 
-- 导航栏返回按钮与侧滑手势统一走 `handleBackNavigation()`
-- 返回时在点击/手势回调中读取 `webView.canGoBack`，无需 KVO 监听
-- 侧滑：`interactivePopGestureRecognizer.delegate` 拦截，有 H5 历史时 `goBack()` 并 `return false`
+- 导航栏返回按钮走 `handleBackNavigation()`：有 H5 历史则 `goBack()`，否则 pop / dismiss
+- 边缘右滑按 `canGoBack` 二选一：有历史时关闭原生右滑，交给 `allowsBackForwardNavigationGestures` 跟手返回；无历史时打开原生右滑。不得在 `gestureRecognizerShouldBegin` 里调用 `goBack()`
+- `canGoBack` 用 KVO，并在页面加载完成、H5 `routeChanged` 时同步原生右滑开关。离开页面时恢复 `isEnabled = true`
 
 ### 7. 不变部分
 

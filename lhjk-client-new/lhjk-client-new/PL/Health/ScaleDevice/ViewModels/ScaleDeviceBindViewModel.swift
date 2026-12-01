@@ -64,7 +64,19 @@ final class ScaleDeviceBindViewModel: ObservableObject {
         scanTimeoutTask?.cancel()
         scanTimeoutTask = nil
         cancellables.removeAll()
-        session.stopSession()
+        session.stopBindScanIfActive()
+    }
+
+    /// 进后台时停掉绑定页扫描。只停绑定页自己的扫描。
+    func pauseScanForBackground() {
+        guard phase == .searching, !didHandleFirstFrame else { return }
+        session.stopBindScanIfActive()
+    }
+
+    /// 回到前台且仍在搜索时，重新开始无 MAC 过滤的扫描
+    func resumeSearchAfterForeground() {
+        guard phase == .searching, !didHandleFirstFrame else { return }
+        session.startSession(context: .deviceBind, restart: true)
     }
 
     // MARK: - Private

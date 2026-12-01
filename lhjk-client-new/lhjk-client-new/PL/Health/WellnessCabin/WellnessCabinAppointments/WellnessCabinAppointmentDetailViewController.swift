@@ -700,7 +700,7 @@ final class WellnessCabinAppointmentDetailViewController: BaseViewController {
             do {
                 try await self.viewModel.cancel()
                 await MainActor.run {
-                    self.showToastAlert("已取消预约") { [weak self] in
+                    self.showToastAlert("已取消服务，本次权益未消耗") { [weak self] in
                         self?.navigationController?.popViewController(animated: true)
                     }
                 }

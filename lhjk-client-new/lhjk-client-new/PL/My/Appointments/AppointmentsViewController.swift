@@ -188,7 +188,7 @@ extension AppointmentsViewController: UITableViewDataSource, UITableViewDelegate
                 let cancelled = try await self.viewModel.cancel(item)
                 await MainActor.run {
                     guard cancelled else { return }
-                    self.showToastAlert("已取消本次预约")
+                    self.showToastAlert("已取消服务，本次权益未消耗")
                     self.viewModel.reload()
                 }
             } catch {

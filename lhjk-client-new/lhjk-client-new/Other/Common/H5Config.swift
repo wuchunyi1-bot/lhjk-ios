@@ -232,8 +232,6 @@ enum H5Config {
         "user": "user.html",
         "privacy": "privacy.html",
         "consent": "consent.html",
-        "personal-info": "personal-info-collection.html",
-        "third-party-sharing": "third-party-sharing.html",
         "member-service": "member-service.html",
         "benefit-card": "benefit-card.html",
     ]
@@ -242,8 +240,6 @@ enum H5Config {
         "user": "用户协议",
         "privacy": "隐私政策",
         "consent": "健康管理服务知情同意书",
-        "personal-info": "个人信息收集清单",
-        "third-party-sharing": "第三方信息共享清单",
         "member-service": "会员服务协议",
         "benefit-card": "权益卡使用规则",
     ]

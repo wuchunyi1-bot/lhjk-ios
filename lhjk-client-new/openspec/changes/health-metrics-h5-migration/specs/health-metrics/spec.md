@@ -134,16 +134,16 @@ SHALL 在 `HealthViewController` 展示体征卡片；点击跳转 `/health/metr
 
 ### Requirement: H5 内返回优先于原生 Pop
 
-`WebViewController` 在用户触发返回（导航栏按钮或侧滑）时 SHALL 先判断 `WKWebView.canGoBack`：
+`WebViewController` 的返回分两条路径：
 
-1. `canGoBack == true` → `webView.goBack()`，留在当前原生容器
-2. `canGoBack == false` → `navigationController.popViewController`；若为 modal 根页则 `dismiss`
+1. 导航栏返回按钮：`canGoBack == true` 时 `webView.goBack()`，留在当前原生容器；`canGoBack == false` 时 `pop`，modal 根页则 `dismiss`
+2. 边缘右滑：`canGoBack == true` 时关闭原生 `interactivePopGestureRecognizer`，只使用 `WKWebView.allowsBackForwardNavigationGestures`（跟手，未完成可取消，不得在手势开始时调用 `goBack()`）；`canGoBack == false` 时打开原生右滑并 pop。离开页面时必须把原生右滑重新打开
 
 #### Scenario: H5 内多级跳转后返回
 
 - **WHEN** 用户在 H5 内从首页进入子页（如体重列表 → 详情）
 - **AND** `webView.canGoBack == true`
-- **THEN** 点击导航栏返回或边缘侧滑时执行 `webView.goBack()`
+- **THEN** 点击导航栏返回执行 `webView.goBack()`；边缘右滑由网页手势跟手退回上一页
 - **AND** 不 pop 原生 `WebViewController`
 
 #### Scenario: H5 无历史时返回原生

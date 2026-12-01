@@ -52,38 +52,38 @@
 - **THEN** 展示白卡横条：体脂秤图标、「您尚未绑定体脂秤」、描边按钮「去绑定」（对齐 Figma `4449:11585`）
 - **AND** 点击跳转 `/health/scale/devices`
 
-#### Scenario: 已绑定且会话监听中
+#### Scenario: 已绑定且尚未扫到设备
 
-- **WHEN** `bound == true` 且 `connected == true`（会话活跃）
+- **WHEN** `bound == true` 且本次体重页扫描尚未收到 MAC 匹配的广播
 - **THEN** 展示白卡横条：旋转搜索图标、「正在连接，请轻踩唤醒设备」、右侧箭头（对齐 Figma `5126:7385`）
+- **AND** 蓝牙已打开时持续扫描，不因 30 秒超时或测量锁定而停扫
 - **AND** 点击跳转 `/health/scale/devices`
 
-#### Scenario: 已绑定但未监听
+#### Scenario: 已绑定且已扫到设备
 
-- **WHEN** `bound == true` 且 `connected == false`
-- **THEN** 展示白卡横条：「{设备名}·未连接｜点击重试」（「点击重试」跟在状态文案后，灰色分隔符 `｜`，橙色 14 Medium）、右侧箭头（对齐 Figma `5136:12244`）
-- **AND** 点击整卡（不含「点击重试」）跳转 `/health/scale/devices`（已连接 / 我的设备）
-- **AND** 仅点击「点击重试」调用 `resumeScanAfterUserRetry()` 重新扫描
+- **WHEN** 本次体重页扫描已收到与 `getEquipmentByOne` MAC 匹配的实时或锁定广播
+- **THEN** 横条展示「{设备名}·已连接」
+- **AND** 同一次扫描在离开页面前保持「已连接」；重新开扫后先回到「正在连接，请轻踩唤醒设备」，直到再次扫到设备
+- **AND** MUST NOT 展示「未连接」或「点击重试」
 
-#### Scenario: 已绑定开扫 30 秒未发现设备
+#### Scenario: 体重页扫描何时停止
 
-- **WHEN** 体重 H5 已绑定并 `startSession(context: .weightH5Host)`
-- **AND** 30 秒内未收到 MAC 匹配的 OKOK 广播（实时或锁定）
-- **THEN** `stopSession()`，横条切到已绑定未监听（「点击重试」）
-- **AND** MUST NOT 设置测量后自动启扫暂停标记（离开再进入仍可自动开扫）
-- **WHEN** 30 秒内已收到 MAC 匹配的实时广播
-- **THEN** 取消本次超时，保持扫描直到锁定、离开页面或用户停止会话
+- **WHEN** 体重首页被关闭、H5 离开体重首页、系统蓝牙关闭或未授权、或 App 进入后台
+- **THEN** 停止体重页的 MAC 过滤扫描
+- **AND** 回到前台、蓝牙重新打开且体重首页仍在时，重新开始扫描
+- **WHEN** 进入设备绑定页
+- **THEN** 立刻停止体重页扫描，由绑定页单独做无 MAC 过滤的扫描
+- **AND** 离开绑定页后，若体重首页仍在导航栈中，恢复体重页扫描
+- **AND** 仅被其它非绑定页面盖住时，体重页扫描继续
 
 #### Scenario: 锁定测量完成
 
 - **WHEN** 体重 H5 宿主会话收到 `OKOKScaleEvent.locked`
 - **AND** 广播 MAC 与 `getEquipmentByOne` 返回的 MAC 规范化后完全一致（`AA:BB:CC:DD:EE:FF`）
 - **THEN** 调用 `POST /v1/monitor/saveOrUpdateMonitorData`（`businessId=4`，`collectionType=2`）保存本次体重
-- **AND** 该请求开始发出时立即 `stopSession()` 停止广播扫描（绑定关系保留；上报期间不得重新启扫）
-- **AND** 收到 MAC 匹配的锁定帧时 MUST 同步 `stopSession()`，不得等网络请求返回后再停扫
-- **AND** 测量完成后 MUST 暂停自动启扫，直至用户点击横条「点击重试」或离开体重模块
-- **AND** `/health/metrics/weight/detail`、`/health/metrics/weight/scale/result` 等只读子页 MUST NOT 启扫或展示体脂秤横条
-- **AND** 横条刷新 `lastSyncAt`，展示已绑定未监听（可点「点击重试」再测）
+- **AND** 相同锁定帧不得重复上报；扫描保持开启，横条保持「已连接」
+- **AND** `/health/metrics/weight/detail`、`/health/metrics/weight/scale/result` 等只读子页 MUST NOT 自行启扫或展示体脂秤横条
+- **AND** 横条刷新 `lastSyncAt`
 - **AND** 经 Bridge emit `ble.synced`（含 `weightKg`、`impedance`；保存成功时含 `monitorId`）
 - **AND** `impedance > 0` 时先请求 `POST /v1/monitor/getWeightHomePageData`（`monitorId`），成功后再打开原生 `/health/metrics/weight/scale/result`（`WeightScaleResultViewController`，体重报告，对齐 Figma `5175:12518`）
 - **AND** `getWeightHomePageData` 失败时 Toast 错误信息，MUST NOT 打开体重报告页
@@ -105,17 +105,17 @@
 - **WHEN** 用户点击「保存」
 - **THEN** MUST NOT 再次调用 `saveOrUpdateMonitorData`
 - **AND** MUST NOT 调用 `delMonitorDataByMonitorId`
-- **AND** MUST NOT 清除测量后自动启扫暂停标记（返回体重页后仍需点横条「点击重试」）
+- **AND** 返回体重页后若页面仍在且蓝牙打开，继续扫描
 - **AND** 立即 `pop` 返回上一页（体重 H5），保留本次 `monitorId` 对应记录
 
 #### Scenario: 重新测量
 
 - **WHEN** 用户点击「重新测量」
 - **THEN** 调用 `DELETE /v1/monitor/delMonitorDataByMonitorId`，Query `monitorId` 为当前报告页记录 ID
-- **AND** 删除成功后清除测量后自动启扫暂停标记（`ScaleBleSessionService.clearAutoScanPause`），以便返回体重页后可再次扫描
+- **AND** 删除成功后返回体重页；体重页仍在且蓝牙打开时继续扫描
 - **AND** `pop` 返回上一页
 - **WHEN** 删除请求失败
-- **THEN** Toast 错误信息，停留本页，MUST NOT pop、MUST NOT 清除暂停标记
+- **THEN** Toast 错误信息，停留本页，MUST NOT pop
 
 #### Scenario: 按钮展示
 

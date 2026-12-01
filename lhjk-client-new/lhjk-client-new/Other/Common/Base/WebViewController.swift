@@ -158,6 +158,7 @@ final class WebViewController: BaseViewController {
         )
         webView.addObserver(self, forKeyPath: #keyPath(WKWebView.estimatedProgress), options: .new, context: nil)
         webView.addObserver(self, forKeyPath: #keyPath(WKWebView.url), options: [.new, .old], context: nil)
+        webView.addObserver(self, forKeyPath: #keyPath(WKWebView.canGoBack), options: .new, context: nil)
         installSystemChromeLocalization()
     }
 
@@ -197,7 +198,13 @@ final class WebViewController: BaseViewController {
         super.viewWillDisappear(animated)
         webView.stopLoading()
         restorePopGestureDelegateIfNeeded()
-        weightBleCoordinator?.onDisappear(isLeaving: isMovingFromParent || isBeingDismissed)
+        let leaving = isMovingFromParent || isBeingDismissed
+        let enteringBind = isEnteringScaleBindPage
+        weightBleCoordinator?.onDisappear(
+            isLeaving: leaving,
+            stopScan: leaving || enteringBind,
+            keepResumeRequest: enteringBind && !leaving
+        )
     }
 
     override func viewDidLayoutSubviews() {
@@ -291,6 +298,7 @@ final class WebViewController: BaseViewController {
         controller.removeScriptMessageHandler(forName: FundeNativeBridge.handlerName)
         webView.removeObserver(self, forKeyPath: #keyPath(WKWebView.estimatedProgress))
         webView.removeObserver(self, forKeyPath: #keyPath(WKWebView.url))
+        webView.removeObserver(self, forKeyPath: #keyPath(WKWebView.canGoBack))
     }
 
     private static func urlImpliesWeightMetric(_ urlString: String) -> Bool {
@@ -298,6 +306,16 @@ final class WebViewController: BaseViewController {
         let fragment = url.fragment ?? ""
         let path = fragment.split(separator: "?", maxSplits: 1).first.map(String.init) ?? ""
         return FundePageURL.isWeightH5Path(path)
+    }
+
+    func resumeWeightHostScanAfterBindPage() {
+        weightBleCoordinator?.resumeAfterBindPage()
+    }
+
+    private var isEnteringScaleBindPage: Bool {
+        if navigationController?.topViewController is ScaleDeviceBindViewController { return true }
+        if transitionCoordinator?.viewController(forKey: .to) is ScaleDeviceBindViewController { return true }
+        return false
     }
 
     /// 判断 URL 是否为体重 H5 首页（`#/weight`）
@@ -502,14 +520,22 @@ final class WebViewController: BaseViewController {
             previousPopGestureDelegate = gesture.delegate
         }
         gesture.delegate = self
-        gesture.isEnabled = true
+        syncInteractivePopGesture()
     }
 
     private func restorePopGestureDelegateIfNeeded() {
         guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
         guard gesture.delegate === self else { return }
+        gesture.isEnabled = true
         gesture.delegate = previousPopGestureDelegate
         previousPopGestureDelegate = nil
+    }
+
+    /// H5 还有历史时关掉原生右滑，让网页自己的边缘返回跟手；到入口页再打开原生右滑。
+    private func syncInteractivePopGesture() {
+        guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
+        guard gesture.delegate === self else { return }
+        gesture.isEnabled = !webView.canGoBack
     }
 
     @objc private func handleBackTapped() {
@@ -547,6 +573,8 @@ final class WebViewController: BaseViewController {
             progressView.isHidden = progress >= 1.0
         } else if keyPath == #keyPath(WKWebView.url) {
             updateWeightBleVisibility(for: webView.url)
+        } else if keyPath == #keyPath(WKWebView.canGoBack) {
+            syncInteractivePopGesture()
         } else {
             super.observeValue(forKeyPath: keyPath, of: object, change: change, context: context)
         }
@@ -564,6 +592,12 @@ extension WebViewController: WKScriptMessageHandler {
         guard message.name == FundeNativeBridge.packageHandlerName
                 || message.name == FundeNativeBridge.handlerName else { return }
         bridge?.handle(message: message.body)
+        if let body = message.body as? [String: Any],
+           (body["action"] as? String) == "routeChanged" {
+            DispatchQueue.main.async { [weak self] in
+                self?.syncInteractivePopGesture()
+            }
+        }
     }
 }
 
@@ -633,6 +667,7 @@ extension WebViewController: WKNavigationDelegate {
             ]
         )
         updateWeightBleVisibility(for: webView.url)
+        syncInteractivePopGesture()
         refreshSystemChromeLocalization()
         if enablesWeightBle {
             ScaleBleSessionService.shared.publishStatus()
@@ -686,7 +721,6 @@ extension WebViewController: UIGestureRecognizerDelegate {
         }
 
         if webView.canGoBack {
-            webView.goBack()
             return false
         }
 

@@ -192,14 +192,20 @@ final class AppleHealthSyncService {
             let pending = outbox.pendingSamples(userId: userId, kinds: [kind.rawValue])
             if pending.isEmpty { continue }
             var pieces: [UploadPiece] = []
+            var discarded: [(uuid: String, updatedAt: TimeInterval)] = []
             var skipped = 0
             for record in pending {
-                if let piece = uploadPiece(for: record) {
+                switch buildUpload(for: record) {
+                case .piece(let piece):
                     pieces.append(piece)
-                } else {
+                case .discard(let reason):
+                    discarded.append((record.uuid, record.updatedAt))
+                    print("[AppleHealth] \(kind.title) 不上报 \(reason) uuid=\(record.uuid)")
+                case .missing:
                     skipped += 1
                 }
             }
+            if !outbox.removeUploaded(userId: userId, rows: discarded) { return false }
             if skipped > 0 {
                 acceptedAll = false
                 print("[AppleHealth] \(kind.title) 上传跳过 \(skipped) 条，缺少必填测量值")
@@ -254,6 +260,7 @@ final class AppleHealthSyncService {
         var duplicate = 0
         var skipped = 0
         var failed = 0
+        var dropped = 0
         let byUUID = Dictionary(uniqueKeysWithValues: page.map { ($0.uuid, $0) })
         for item in items {
             let status = item.itemStatus?.uppercased() ?? ""
@@ -271,17 +278,60 @@ final class AppleHealthSyncService {
                 removable.append((piece.uuid, piece.updatedAt))
                 removable.append(contentsOf: piece.extras)
             case "SKIPPED":
-                skipped += 1
+                if Self.isTerminalWorkoutRejection(item.message) {
+                    dropped += 1
+                    removable.append((piece.uuid, piece.updatedAt))
+                    removable.append(contentsOf: piece.extras)
+                } else {
+                    skipped += 1
+                }
             default:
-                failed += 1
+                if Self.isTerminalWorkoutRejection(item.message) {
+                    dropped += 1
+                    removable.append((piece.uuid, piece.updatedAt))
+                    removable.append(contentsOf: piece.extras)
+                } else {
+                    failed += 1
+                }
             }
         }
         let removed = outbox.removeUploaded(userId: userId, rows: removable)
         print("[AppleHealth] 上传 新增 \(inserted) 重复 \(duplicate) 跳过 \(skipped) 失败 \(failed)")
         guard removed else { return .failed }
-        let accounted = inserted + duplicate + skipped + failed
+        let accounted = inserted + duplicate + skipped + failed + dropped
         if skipped == 0, failed == 0, accounted == page.count { return .done }
         return .incomplete
+    }
+
+    private enum UploadBuild {
+        case piece(UploadPiece)
+        case discard(String)
+        case missing
+    }
+
+    private func buildUpload(for record: AppleHealthStoredSample) -> UploadBuild {
+        guard let kind = Kind(rawValue: record.kind) else { return .missing }
+        if kind == .workout, let reason = Self.workoutDiscardReason(Self.object(record.payload)) {
+            return .discard(reason)
+        }
+        guard let piece = uploadPiece(for: record) else { return .missing }
+        return .piece(piece)
+    }
+
+    /// 时长为 0，或名称不在服务端运动字典里时，不再上传。
+    private static func workoutDiscardReason(_ payload: [String: Any]) -> String? {
+        guard let activity = number(payload, "activity"),
+              let duration = number(payload, "duration") else {
+            return "缺少运动类型或时长"
+        }
+        if duration <= 0 { return "运动时长为0" }
+        let name = WorkoutNames.name(UInt(activity))
+        if !WorkoutNames.isAcceptedByServer(name) { return "运动类型未识别 \(name)" }
+        return nil
+    }
+
+    private static func isTerminalWorkoutRejection(_ message: String?) -> Bool {
+        message == "运动类型未识别" || message == "运动时长无效"
     }
 
     private func uploadPiece(for record: AppleHealthStoredSample) -> UploadPiece? {
@@ -520,11 +570,19 @@ private struct AppleHealthBatchSaveResult: Decodable {
 private struct AppleHealthBatchSaveItem: Decodable {
     let externalUuid: String?
     let itemStatus: String?
+    let message: String?
 }
 
 private enum WorkoutNames {
+    /// 这次回包里服务端明确不认的名称。`其他` 是苹果类型对不上时的兜底，同样不传。
+    private static let rejectedByServer: Set<String> = ["手摇车", "划桨", "其他"]
+
     static func name(_ raw: UInt) -> String {
         names[raw] ?? "其他"
+    }
+
+    static func isAcceptedByServer(_ name: String) -> Bool {
+        !rejectedByServer.contains(name)
     }
 
     private static let names: [UInt: String] = [
