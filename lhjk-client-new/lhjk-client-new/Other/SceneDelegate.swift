@@ -19,6 +19,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             SessionExpiryPresenter.present(message: message, onRelogin: onRelogin)
         }
         SessionExpiryCoordinator.shared.install()
+        RongCloudManager.shared.onRequiresRelaunch = { message in
+            RongCloudRelaunchPresenter.present(message: message)
+        }
 
         presentSplash()
     }
@@ -48,7 +51,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         )
 
         if UserDefaults.standard.string(forKey: "auth_access_token") != nil {
-            restoreIMConnection()
+            RongCloudManager.shared.ensureConnected()
             bootstrapLoggedInSession()
         }
     }
@@ -95,7 +98,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {
-        // 热启动：融云 SDK 内部自动维持/恢复长连接，无需 App 侧干预
+        // 未连上或还没用服务端 key 核对过时，再走一次配置 → 初始化 → 连接。
+        if UserDefaults.standard.string(forKey: "auth_access_token") != nil {
+            RongCloudManager.shared.ensureConnected()
+        }
         AppVersionCheckCoordinator.notifyWillEnterForeground()
         AppIconBadgeSync.syncIfLoaded()
         AppleHealthSyncService.shared.syncIfEnabled()
@@ -122,18 +128,4 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         print("Received Universal Link: \(webpageURL.absoluteString)")
     }
 
-    // MARK: - IM Connection
-
-    /// 冷启动恢复 IM 连接：有本地 token 则直接连接，没有则重新获取
-    private func restoreIMConnection() {
-        let rc = RongCloudManager.shared
-
-        if rc.currentToken != nil {
-            print("[SceneDelegate] IM cold start → reconnect with stored token")
-            rc.reconnect()
-        } else {
-            print("[SceneDelegate] IM cold start → token missing, fetching...")
-            rc.fetchTokenAndConnect()
-        }
-    }
 }

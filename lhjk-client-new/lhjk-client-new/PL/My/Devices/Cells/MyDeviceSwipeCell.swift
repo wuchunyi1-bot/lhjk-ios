@@ -44,13 +44,8 @@ final class MyDeviceSwipeCell: UITableViewCell {
 
     func configure(_ item: ScaleDeviceCardItem) {
         nameLabel.text = item.name
-        if item.code.isEmpty {
-            codeLabel.isHidden = true
-            codeLabel.text = nil
-        } else {
-            codeLabel.isHidden = false
-            codeLabel.text = "设备编码｜\(item.code)"
-        }
+        codeLabel.isHidden = false
+        codeLabel.text = item.bluetoothNameLine
 
         let placeholder = UIImage(named: "weight_ble_unbound_scale")
         if let raw = item.imageURL?.trimmingCharacters(in: .whitespacesAndNewlines),

@@ -952,7 +952,7 @@ enum MonitorCardDisplayMapper {
     /// 饮水：有 `waterAmount`（含 0）才展示单位、`result` 和日期；日期优先 `recordDay`。
     private static func waterFields(_ card: MonitorHealthCardVO) -> SpecialCardFields {
         let data = card.monitorData ?? [:]
-        guard let amount = string(in: data, keys: ["waterAmount"]) else {
+        guard let amount = ceilingIntegerString(in: data, keys: ["waterAmount"]) else {
             return SpecialCardFields(value: "--", unit: "", status: "", statusType: "success", time: "")
         }
         let unit = string(in: data, keys: ["unit"]) ?? "mL"
@@ -1035,12 +1035,12 @@ enum MonitorCardDisplayMapper {
 
         switch card.cardType {
         case 11, 12:
-            if let count = string(in: data, keys: ["count"]) {
+            if let count = ceilingIntegerString(in: data, keys: ["count"]) {
                 let unit = string(in: data, keys: ["unit"]) ?? "次"
                 return (count, unit)
             }
         case 13:
-            if let oxygen = string(in: data, keys: ["oxygen", "spo2", "value"]) {
+            if let oxygen = ceilingIntegerString(in: data, keys: ["oxygen", "spo2", "value"]) {
                 let unit = string(in: data, keys: ["unit"]) ?? "%"
                 return (oxygen, unit)
             }
@@ -1059,38 +1059,38 @@ enum MonitorCardDisplayMapper {
         }
 
         // 血压：highBloodPressure / lowBloodPressure
-        if let sys = string(in: data, keys: ["highBloodPressure", "systolic", "sbp", "high"]),
-           let dia = string(in: data, keys: ["lowBloodPressure", "diastolic", "dbp", "low"]) {
+        if let sys = ceilingIntegerString(in: data, keys: ["highBloodPressure", "systolic", "sbp", "high"]),
+           let dia = ceilingIntegerString(in: data, keys: ["lowBloodPressure", "diastolic", "dbp", "low"]) {
             let unit = string(in: data, keys: ["unit"]) ?? "mmHg"
             return ("\(sys)/\(dia)", unit)
         }
 
         // 体重
-        if let w = string(in: data, keys: ["weight"]) {
+        if let w = ceilingIntegerString(in: data, keys: ["weight"]) {
             let unit = string(in: data, keys: ["unit"]) ?? "kg"
             return (w, unit)
         }
 
         // 体温
-        if let t = string(in: data, keys: ["temperature", "temp"]) {
+        if let t = ceilingIntegerString(in: data, keys: ["temperature", "temp"]) {
             let unit = string(in: data, keys: ["unit"]) ?? "℃"
             return (t, unit)
         }
 
         // 血氧（无 cardType 或走通用路径）
-        if let oxygen = string(in: data, keys: ["oxygen", "spo2"]) {
+        if let oxygen = ceilingIntegerString(in: data, keys: ["oxygen", "spo2"]) {
             let unit = string(in: data, keys: ["unit"]) ?? "%"
             return (oxygen, unit)
         }
 
         // 用药 / 营养补剂次数
-        if let count = string(in: data, keys: ["count"]) {
+        if let count = ceilingIntegerString(in: data, keys: ["count"]) {
             let unit = string(in: data, keys: ["unit"]) ?? "次"
             return (count, unit)
         }
 
         // 通用 value（血糖等）
-        if let v = string(in: data, keys: ["value", "monitorValue", "resultValue", "dataValue"]) {
+        if let v = ceilingIntegerString(in: data, keys: ["value", "monitorValue", "resultValue", "dataValue"]) {
             let unit = string(in: data, keys: ["unit", "monitorUnit"]) ?? ""
             return (v, unit)
         }
@@ -1107,10 +1107,10 @@ enum MonitorCardDisplayMapper {
         guard !data.isEmpty else { return .empty }
         let count = max(0, Int(number(in: data, keys: ["abnormalCount"]) ?? 0))
         return BloodLipidCardDisplay(
-            tc: string(in: data, keys: ["totalCholesterol"]) ?? "--",
-            tg: string(in: data, keys: ["triglycerides"]) ?? "--",
-            hdl: string(in: data, keys: ["highDensityLipoprotein"]) ?? "--",
-            ldl: string(in: data, keys: ["lowDensityLipoprotein"]) ?? "--",
+            tc: ceilingIntegerString(in: data, keys: ["totalCholesterol"]) ?? "--",
+            tg: ceilingIntegerString(in: data, keys: ["triglycerides"]) ?? "--",
+            hdl: ceilingIntegerString(in: data, keys: ["highDensityLipoprotein"]) ?? "--",
+            ldl: ceilingIntegerString(in: data, keys: ["lowDensityLipoprotein"]) ?? "--",
             abnormalCount: count
         )
     }
@@ -1170,8 +1170,30 @@ enum MonitorCardDisplayMapper {
         return nil
     }
 
+    /// 体征卡外部数字：向上取整。已经是整数的保持不变。圆环进度仍用原始值。
+    private static func ceilingIntegerText(_ value: Double) -> String {
+        guard value.isFinite else { return "--" }
+        let nearest = value.rounded()
+        let adjusted = abs(value - nearest) < 0.000_001 ? nearest : value.rounded(.up)
+        guard adjusted >= Double(Int.min), adjusted <= Double(Int.max) else { return "--" }
+        return String(Int(adjusted))
+    }
+
     private static func calorieText(_ value: Double) -> String {
-        String(Int(value.rounded(.towardZero)))
+        ceilingIntegerText(value)
+    }
+
+    private static func ceilingIntegerString(in dict: [String: HealthJSONValue], keys: [String]) -> String? {
+        for key in keys {
+            guard let raw = dict[key] else { continue }
+            if let number = raw.doubleValue, number.isFinite {
+                return ceilingIntegerText(number)
+            }
+            if let text = raw.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                return text
+            }
+        }
+        return nil
     }
 
     private static func string(in dict: [String: HealthJSONValue], keys: [String]) -> String? {

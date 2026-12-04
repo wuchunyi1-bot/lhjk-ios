@@ -321,8 +321,8 @@ final class LoginViewModel: ObservableObject {
             isLoggingIn = false
         }
 
-        // 连接 IM
-        rongCloudManager.fetchTokenAndConnect()
+        // 连接 IM：先取服务端 App Key，再要用户 Token
+        rongCloudManager.ensureConnected()
 
         await DictionaryCacheService.shared.sync()
 

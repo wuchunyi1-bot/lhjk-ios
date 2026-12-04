@@ -80,6 +80,7 @@ Apifox：`IM/群组会话` · `operationId: getGroupMembers`。分享站文档�
 | `nickname` | String | 昵称。当前用户（自己）优先展示；空则回退 `userName`。兼容 `nickName` |
 | `imageUrl` | String | 头像 URL（现网字段名） |
 | `roleName` | String | 角色文案，如「营养师」「医院管理员」「我」「机器人」 |
+| `summary` | String | 成员简介。空则不展示 |
 
 OAS `ImSessionDetails` 其它字段（`identity` / `userImg` 等）若下发则解码，缺失为 nil。头像优先 `imageUrl`，否则 `userImg`。
 
@@ -92,6 +93,7 @@ OAS `ImSessionDetails` 其它字段（`identity` / `userImg` 等）若下发则�
 | `nickname` | String? | 昵称。自己展示此字段，空则回退 `userName` |
 | `imageUrl` | String? | 现网头像 URL |
 | `roleName` | String? | 角色名称（列表优先展示） |
+| `summary` | String? | 简介。职位下方展示，空则不展示 |
 | `userImg` | String? | OAS 头像字段，现网通常不下发 |
 | `identity` | Int? | OAS：`1` 健康管理师负责人 / `2` 医生 / `3` 用户 / `4` 队员 |
 | `id` / `sessionId` / `groupId` / `mute` / `createTime` / `createId` / `modifyTime` / `modifyId` / `repeatMark` / `departmentName` / `doctorType` / `healthId` | 可选 | OAS 扩展字段，现网可缺省 |
@@ -211,44 +213,83 @@ OAS `ImSessionDetails` 其它字段（`identity` / `userImg` 等）若下发则�
 ## SDK Setup
 
 ### Requirement: RongCloud SDK Initialization
-App 启动时 SHALL 初始化融云 IM SDK 并注册消息接收代理。
+融云 SDK 在整个进程里只能初始化一次。App Key 从服务端获取，启动时不写死、也不初始化。
 
-#### Scenario: SDK 初始化
+#### Scenario: 启动时不初始化
 - **WHEN** `AppDelegate.application(_:didFinishLaunchingWithOptions:)` 调用 `configureThirdPartySDKs()`
-- **THEN** `RongCloudManager.shared.initialize(appKey: "k51hidwqkor2b")` 调用 `RCIMClient.shared().initWithAppKey()`
-- **AND** `RongCloudMessageDelegate.shared.register()` 将自身设为 `RCIMClient.receiveMessageDelegate`
+- **THEN** 不调用 `RCCoreClient.initWithAppKey`
+- **AND** APNs deviceToken 若早于初始化到达，暂存在 `pendingDeviceToken`，等初始化完成后再 `setDeviceTokenData`
+
+#### Scenario: 拿到 App Key 后初始化
+- **WHEN** `ensureConnected()` 从 `GET /v1/account/getRongCloudConfig` 得到非空 `data.appKey`，且本进程尚未初始化
+- **THEN** `RongCloudManager.initialize(appKey:)` 调用 `RCCoreClient.shared().initWithAppKey(appKey, option: nil)`
+- **AND** 注册会话同步代理、6 个自定义消息类型，以及 `RongCloudMessageDelegate`
+- **AND** 将本次 App Key 写入 `UserDefaults`（key: `rc_im_app_key`）
+- **AND** 空 App Key 不初始化
 
 ### Requirement: IM Account Registration & Connection
-系统 SHALL 在用户登录后注册融云 IM 账号并建立长连接，冷启动时恢复连接，登出时断开。
-连接建立后由融云 SDK 内部负责自动重连，App 侧无需额外重连逻辑。
+系统 SHALL 在已有业务登录态时，先取融云 App Key，再建立长连接。登录成功、冷启动已登录、回到前台仍未连接，都调用同一个 `RongCloudManager.ensureConnected()`。同一时刻只跑一条链路。连接建立后由融云 SDK 维持长连接。IM 成功或失败都不阻塞页面跳转。
 
-#### Scenario: 登录后获取 Token 并连接
-- **WHEN** 用户通过短信或密码登录成功
-- **THEN** 调用 `RongCloudManager.shared.fetchTokenAndConnect()`
-- **AND** 该方法调用 `POST /v1/account/addRongImAccount`（Bearer Token 鉴权）
-- **AND** 解析响应中的 `token` 字段
-- **AND** 将 token 持久化到 `UserDefaults`（key: `rc_im_token`）
-- **AND** 调用 `connect(with: token)` 建立融云长连接
-- **AND** IM 连接成功/失败均不阻塞页面跳转和 App 正常使用
+`GET /v1/account/getRongCloudConfig`（Bearer，无 query / body）的 `data.appKey` 是应用凭证。`POST /v1/account/addRongImAccount` 的 `data.token` 是用户凭证，只对签发它的 App Key 有效。
+
+#### Scenario: 服务端 App Key 与用户 Token
+- **WHEN** 本地存在 `auth_access_token`，且融云未连接或还待核对配置
+- **THEN** 请求 `GET /v1/account/getRongCloudConfig`
+- **AND** 失败时等待 2 秒再请求 1 次
+- **AND** 本进程未初始化时，用返回的非空 `appKey` 初始化
+- **AND** `rc_im_token` 存在且 `rc_im_token_app_key` 与当前 App Key 相同 → `connect`
+- **AND** 没有 token，或 token 没有配对的 App Key，或配对的 key 不同 → 清除 `rc_im_token` 后请求 `POST /v1/account/addRongImAccount`，再 `connect`
+- **AND** `connect` 时把 token 和它所属的 App Key 一起写入 `rc_im_token`、`rc_im_token_app_key`
+
+#### Scenario: 配置接口失败
+- **WHEN** `getRongCloudConfig` 两次都没有打到服务端，且本进程尚未初始化
+- **THEN** 仅当 `rc_im_app_key`、`rc_im_token`、`rc_im_token_app_key` 三者成对时，用缓存 App Key 初始化并连接
+- **AND** 标记待核对；下次回到前台再请求配置
+- **AND** 服务端明确拒绝或 `appKey` 为空时不使用缓存，保持未连接
+- **AND** 不回退到本地写死的 App Key
+
+#### Scenario: 配置核对结果与已初始化的 key 相同
+- **WHEN** 本进程已经用某个 App Key 初始化，服务端再次返回同一个 key
+- **THEN** 不再调用 `initWithAppKey`
+- **AND** 按用户 Token 规则连接
+
+#### Scenario: 配置核对结果与已初始化的 key 不同
+- **WHEN** 本进程已经初始化，服务端返回了另一个 App Key
+- **THEN** 清除用户 Token，断开当前融云登录
+- **AND** 把新 App Key 写入 `rc_im_app_key`
+- **AND** 弹出「融云配置已变化，需要重新打开应用」，用户点确定后结束进程
+- **AND** 当前进程不再初始化第二次
 
 #### Scenario: Token 接口重试
 - **WHEN** `POST /v1/account/addRongImAccount` 请求失败
 - **THEN** 等待 2 秒后重试 1 次
 - **AND** 重试仍失败则放弃，打印日志
 
-#### Scenario: 冷启动恢复连接
-- **WHEN** App 冷启动且用户已登录（`auth_access_token` 存在）
-- **THEN** `SceneDelegate.willConnectTo` 中调用 `restoreIMConnection()`
-- **AND** 若 `UserDefaults` 中有已存储 token → 调用 `reconnect()` 直接连接
-- **AND** 若 token 不存在（从未获取或已清除）→ 调用 `fetchTokenAndConnect()` 重新获取并连接
-- **AND** 热启动（`sceneWillEnterForeground`）不额外处理，由融云 SDK 内部维持/恢复长连接
+#### Scenario: 冷启动
+- **WHEN** 闪屏结束且 `auth_access_token` 存在
+- **THEN** `SceneDelegate` 调用 `ensureConnected()`
+
+#### Scenario: 回到前台
+- **WHEN** `sceneWillEnterForeground` 且 `auth_access_token` 存在
+- **AND** 融云未连接，或上次是用缓存 App Key 连上、尚未向服务端核对
+- **THEN** 再次调用 `ensureConnected()`
+- **AND** 已经用服务端 key 连上时不再请求配置
+
+#### Scenario: 登录页切换 API 环境
+- **WHEN** 用户在登录页切换开发、预发或生产环境
+- **AND** 本进程的融云 SDK 已经初始化
+- **THEN** 清除用户 Token 并断开融云登录，保留流程不依赖继续使用旧连接
+- **AND** 弹出「环境已切换，需要重新打开应用」，用户点确定后结束进程
+- **AND** 新环境已经写入本地；用户重新打开并登录后，再按新环境的 `getRongCloudConfig` 初始化
+- **AND** 本进程尚未初始化融云时，只切换环境，不弹窗、不结束进程
 
 #### Scenario: 登出断开
-- **WHEN** 用户确认退出登录
-- **THEN** 调用 `RongCloudManager.shared.disconnect()`
-- **AND** `disconnect()` 调用 `RCIMClient.shared().disconnect()` 断开长连接
-- **AND** 清除内存中的 `currentUserId` 和 `connectionStatus`
-- **AND** 清除 `UserDefaults` 中存储的 token（key: `rc_im_token`）
+- **WHEN** 用户确认退出登录，或登录过期
+- **THEN** 调用 `RongCloudManager.disconnect()`
+- **AND** `disconnect()` 调用 `RCCoreClient.logout`
+- **AND** 清除内存中的 `currentUserId`、`currentToken`、`connectionStatus`
+- **AND** 清除 `rc_im_token` 与 `rc_im_token_app_key`
+- **AND** 保留 `rc_im_app_key`，也不重置 SDK 的已初始化状态
 
 #### Scenario: 连接成功
 - **WHEN** 融云 SDK 回调 `connect` 成功
@@ -258,10 +299,11 @@ App 启动时 SHALL 初始化融云 IM SDK 并注册消息接收代理。
 
 #### Scenario: 连接失败 / Token 错误
 - **WHEN** 融云 SDK 回调 `connect` 错误
-- **THEN** Token 错误（`RC_CONN_TOKEN_INCORRECT` / `RC_CONN_TOKEN_EXPIRE`）→ `connectionStatus = .tokenIncorrect`
-- **AND** 其他错误 → `connectionStatus = .disconnected`
+- **THEN** Token 错误（`RC_CONN_TOKEN_INCORRECT` / `RC_CONN_TOKEN_EXPIRE`）→ 清除本地用户 Token，`logout` 后重新请求一次 `addRongImAccount` 并连接
+- **AND** 这一次仍然失败则停止，不再循环补要 Token
+- **AND** 其他错误 → `connectionStatus = .disconnected`，由融云 SDK 内部自动重试
 - **AND** 通过 `connectionStatusPublisher` 发布状态变化
-- **AND** 不做 App 侧重连，由融云 SDK 内部自动重试
+- **AND** 用户主动登出后的回调不再补要 Token
 
 ### Requirement: Message Reception
 系统 SHALL 接收融云推送的消息并转发至 App 内部。
@@ -472,9 +514,11 @@ App 启动时 SHALL 初始化融云 IM SDK 并注册消息接收代理。
 ### Publisher 数据流
 
 ```
-App 冷启动
-  SceneDelegate.restoreIMConnection()
-    → RongCloudManager.connect()
+App 冷启动 / 登录成功 / 回到前台且未连接
+  RongCloudManager.ensureConnected()
+    → GET /v1/account/getRongCloudConfig
+    → initialize(appKey)（本进程一次）
+    → 配对 token 则 connect，否则 POST /v1/account/addRongImAccount 后 connect
       → connectionStatusPublisher(.connected)
         ├─ syncConversationsFromServer() (async)
         └─ IMService: conversations.isEmpty → loadConversations()  ← 提前加载
@@ -633,8 +677,10 @@ App 冷启动
 
 - **WHEN** 融云 `onReceived` 收到别人的新消息，且 `sdkRunningMode` 为前台或后台（进程仍在），消息发送时间在 30 秒内
 - **THEN** 按「消息通知设置」里的声音、振动开关提醒；两者默认开启，可单独关闭
-- **AND** 前台且用户正在看该会话时不响、不震；前台其他情况只播系统提示音和振动，不弹系统横幅
-- **AND** 后台且声音开启时发一条本地通知并带默认提示音；只开振动时仅振动
+- **AND** 前台且用户正在看该会话时不响、不震、不弹横幅
+- **AND** 其余前台和退后台情况发一条本地通知，系统横幅与离线推送相同。声音开启时通知带默认提示音；只开振动时横幅无声并振动
+- **AND** App 在前台时由 `UNUserNotificationCenterDelegate.willPresent` 展示 `.banner`、`.list`，有提示音时再加 `.sound`
+- **AND** 系统通知未授权时不弹横幅，退回提示音和振动
 - **AND** 自己发出的消息、以及离线补拉的旧消息不提醒；进程被杀掉后的 APNs 不读这两个开关
 
 #### Scenario: 融云 Emoji 码（RongEmoji-2.2.11）
@@ -709,10 +755,12 @@ App 冷启动
 #### Scenario: 成功解析并展示
 
 - **WHEN** 响应 `isSuccess` 且 `data` 为非空成员数组
-- **THEN** 按数组顺序渲染独立白卡（对齐 Figma `4565:9708`）：页底 `#FDF6F3`；卡高 72、圆角 12、左右 16、卡间距 12；头像 48 圆形（`imageUrl`，空则 `userImg`，失败回落 `chat_im_avatar`，底 `#FFE2D6`→`#FFEFE8`）；名称 16 Medium `#1F2430`
+- **THEN** 按数组顺序渲染独立白卡（对齐 Figma `4565:9708`）：页底 `#FDF6F3`；无简介时卡高至少 72、圆角 12、左右 16、卡间距 12；头像 48 圆形（`imageUrl`，空则 `userImg`，失败回落 `chat_im_avatar`，底 `#FFE2D6`→`#FFEFE8`）；名称 16 Medium `#1F2430`
 - **AND** 当前登录用户（`userId` 与 `UserManager.currentUser.id` 一致，或 `roleName` 为「我」）主文案优先展示 `nickname`（空则回退 `userName`），副文案为灰色「我」（12 Regular `#535D72`），不展示角色胶囊
 - **AND** 其他成员主文案展示 `userName`
 - **AND** 其它成员展示角色胶囊：文案 `roleName`（空则按 `identity` 映射：1 健康管理师负责人 / 2 医生 / 3 用户 / 4 队员）；奶油渐变底 `#FFECC9`→`#FFF7E3`、字 `#862804` 12 Medium、票券圆角
+- **AND** `summary` 非空时，在职位（自己则在「我」）下方展示简介：14 Regular `#535D72`，默认 2 行。超出 2 行时显示主色「查看更多」，展开后全文并显示「收起」。展开和收起不重载 cell：简介保持原换行，只把裁切高度在 0.25 秒内过渡到全文或 2 行，下面的卡片跟着这一行高度移动。空简介不展示这两行
+- **AND** 无简介的卡片仍保持至少 72 高；有简介的卡片随内容增高。卡间距仍为 12
 - **AND** 导航标题展示「群成员(N)」，N 为本次返回的成员数量
 - **AND** 不得用本地假成员顶替
 

@@ -69,7 +69,7 @@ PL MUST 只调 `EquipmentBindService`，禁止直连 path。`type` 使用 `Equip
 |----|----------|
 | 图标 | `imgUrl`（Kingfisher）；无图用系统秤图标 |
 | 名称 | `name` → `bluetoothName` → `model` →「体脂秤」 |
-| 设备编码 | `model`；空则不展示编码行 |
+| 蓝牙名称 | `bluetoothName`；空则展示 `蓝牙名称：--` |
 
 点击卡片：仅 `bluetoothName` 为 `OKOK`（忽略大小写）的型号走绑定链；其它型号 Toast「暂不支持该设备」，MUST NOT 进入测量页。
 
@@ -90,7 +90,7 @@ OKOK 点击 → `/health/scale/bind`（设备绑定页），params 带 `equipmen
 
 - **WHEN** 绑定列表为空且型号接口返回至少一台可绑定设备
 - **THEN** 标题为「选择设备」
-- **AND** 仅渲染可绑定型号卡片（名称 + `设备编码｜{code}` + 右箭头）
+- **AND** 仅渲染可绑定型号卡片（名称 + `蓝牙名称：{bluetoothName}`，空则为 `蓝牙名称：--` + 右箭头）
 - **AND** 不出现「添加设备」按钮
 
 #### Scenario: 未绑定且无可绑定型号
@@ -103,7 +103,7 @@ OKOK 点击 → `/health/scale/bind`（设备绑定页），params 带 `equipmen
 当绑定列表非空时，页面 SHALL：
 
 - 标题为「选择设备」（对齐 Figma `5140:12352`）
-- 展示已绑定设备卡片（白卡 65pt、圆角 12、40 图标、名称 14 Medium、`设备编码｜{code}` 12 Regular `#6D7381`、右侧橙色文字「解除绑定」）
+- 展示已绑定设备卡片（白卡 65pt、圆角 12、40 图标、名称 14 Medium、`蓝牙名称：{bluetoothName}` 12 Regular `#6D7381`，空则为 `蓝牙名称：--`、右侧橙色文字「解除绑定」）
 - 底部主色胶囊按钮「添加设备」（327×51）
 - 点击「添加设备」**push** `/health/scale/devices/add`（对齐 Figma `5175:12472`），MUST NOT 在本页展开型号列表
 - 添加页标题「选择设备」；展示可绑定且尚未绑定的型号卡片（同卡样式 + 右箭头）；无底部按钮

@@ -97,6 +97,7 @@ App端/
 │   │   ├── GET /v1/session/getGroupMembers
 │   │   └── GET /v1/session/getUserParticipateAllTeam
 │   └── IM账户管理
+│       ├── GET /v1/account/getRongCloudConfig
 │       └── POST /v1/account/addRongImAccount
 ├── 居家健康/
 │   ├── 监测方案定义
@@ -108,9 +109,17 @@ App端/
     │   └── GET  /v1/healthPage/getCmsConfig
     ├── 体征监测卡片
     │   └── GET  /v1/monitorHealth/getMonitorCardList
-    └── 用户监测卡片配置
-        ├── GET  /v1/userMonitorCardConfig/getUserMonitorCardConfig
-        └── POST /v1/userMonitorCardConfig/saveUserMonitorCardConfig
+    ├── 用户监测卡片配置
+    │   ├── GET  /v1/userMonitorCardConfig/getUserMonitorCardConfig
+    │   └── POST /v1/userMonitorCardConfig/saveUserMonitorCardConfig
+    └── 体检报告管理
+        ├── GET  /v1/medicalReport/getMedicalReportStatistics
+        ├── GET  /v1/medicalReport/getMedicalReportPageList
+        ├── GET  /v1/medicalReport/getMedicalReportDetail
+        ├── POST /v1/medicalReport/saveOrUpdateMedicalReport
+        ├── POST /v1/medicalReport/confirmUploadComplete
+        ├── GET  /v1/medicalReport/getInterpretationEligibility
+        └── POST /v1/medicalReport/applyInterpretation
 会员活动/
 └── 用户端
     ├── GET /v1/memberActivity/client/listMyActivitiesForClient
@@ -240,9 +249,12 @@ App端/
 > `#37` 响应 `GroupVO.status`：**仅 `1` 允许用户发送消息**；其它值进入聊天只读。详见 `openspec/specs/im/spec.md`。
 | 37a | GET | `/v1/session/getGroupMembers` | `App端/IM/群组会话` | `IMService` | 文档暂无 / 以代码 path 为准（Apifox OAS `getGroupMembers`） |
 
-> `#37a` Query：`groupId`（string，**必填**）；`targetUserId`（int64，可选；全量列表不传）。Header `payload` 不传。**现网 `data` 为成员数组**（`userId` / `userName` / `nickname` / `imageUrl` / `roleName`），不是 OAS 的 `GroupMembersVO` 对象。自己展示 `nickname`，空则回退 `userName`。详见 `openspec/specs/im/spec.md`。
+> `#37a` Query：`groupId`（string，**必填**）；`targetUserId`（int64，可选；全量列表不传）。Header `payload` 不传。**现网 `data` 为成员数组**（`userId` / `userName` / `nickname` / `imageUrl` / `roleName` / `summary`），不是 OAS 的 `GroupMembersVO` 对象。自己展示 `nickname`，空则回退 `userName`。`summary` 非空时在职位下展示，默认 2 行。详见 `openspec/specs/im/spec.md`。
 | 38 | GET | `/v1/session/getUserParticipateAllTeam` | `App端/IM/群组会话` | `HomeService` | [参与团队](https://s.apifox.cn/e82b600d-da6a-4580-88cb-5f0660f85f9b/495580451e0.md) |
 | 39 | POST | `/v1/account/addRongImAccount` | `App端/IM/IM账户管理` | `RongCloudManager` | [融云账号](https://s.apifox.cn/e82b600d-da6a-4580-88cb-5f0660f85f9b/478384048e0.md) |
+| 39a | GET | `/v1/account/getRongCloudConfig` | `App端/IM/IM账户管理` | `RongCloudManager` | Apifox OAS `getRongCloudConfig` |
+
+> `#39a` Bearer，无 query / body。响应 `data.appKey`。进程内只初始化一次；与用户 Token 成对使用。详见 `openspec/specs/im/spec.md`。
 | 40 | GET | `/v1/scheme/getUserToDayMonitorTask` | `App端/居家健康/监测方案定义` | `HomeService` | [今日监测任务](https://s.apifox.cn/e82b600d-da6a-4580-88cb-5f0660f85f9b/472330787e0.md) |
 | 41 | GET | `/v1/schemeArchive/getRemainServiceTime` | `居家健康/居家用户信息` | `HomeService` | 文档暂无 / 以代码 path 为准（Apifox OAS `getRemainServiceTime`） |
 | 41a | GET | `/v1/diningScheme/downloadDietPoster` | `App端/居家健康` | `DiningSchemeService` | 文档暂无 / 以代码 path 为准（二进制海报；query：`dateTime`、`schemeId`、`bizType`） |
@@ -256,6 +268,14 @@ App端/
 | 44 | GET | `/v1/userMonitorCardConfig/getUserMonitorCardConfig` | `App端/监测/用户监测卡片配置` | `HealthPageService` | [查询卡片配置](https://s.apifox.cn/e82b600d-da6a-4580-88cb-5f0660f85f9b/495657299e0.md) |
 | 45 | POST | `/v1/userMonitorCardConfig/saveUserMonitorCardConfig` | `App端/监测/用户监测卡片配置` | `HealthPageService` | [保存卡片配置](https://s.apifox.cn/e82b600d-da6a-4580-88cb-5f0660f85f9b/495657298e0.md) |
 | 45a | GET | `/v1/medicalReport/getMedicalReportStatistics` | `App端/监测/体检报告管理` | `MedicalReportService`（Hub 已改走 `#5b`） | [体检报告统计](https://s.apifox.cn/e82b600d-da6a-4580-88cb-5f0660f85f9b/495657297e0.md) |
+| 45b | GET | `/v1/medicalReport/getMedicalReportPageList` | `监护/体检报告管理` | `MedicalReportService` | Apifox OAS `getMedicalReportPageList` |
+| 45c | GET | `/v1/medicalReport/getMedicalReportDetail` | `监护/体检报告管理` | `MedicalReportService` | Apifox OAS `getMedicalReportDetail` |
+| 45d | POST | `/v1/medicalReport/saveOrUpdateMedicalReport` | `监护/体检报告管理` | `MedicalReportService` | Apifox OAS `saveOrUpdateMedicalReport` |
+| 45e | POST | `/v1/medicalReport/confirmUploadComplete` | `监护/体检报告管理` | `MedicalReportService` | Apifox OAS `confirmUploadComplete` |
+| 45f | GET | `/v1/medicalReport/getInterpretationEligibility` | `监测/体检报告管理` | `MedicalReportService` | Apifox OAS `getInterpretationEligibility` |
+| 45g | POST | `/v1/medicalReport/applyInterpretation` | `监测/体检报告管理` | `MedicalReportService` | Apifox OAS `applyInterpretation` |
+
+> `#45b`–`#45g` 为原生体检报告。列表不传 `userId`。`applyInterpretation` 的 `reportId` 在 query。解锁使用系统人脸 / 指纹 / 锁屏密码，没有对应后端接口。详见 `openspec/specs/medical-reports/spec.md`。
 
 ### 2.7 App端 / 监测 / 设备绑定（蓝牙流程 BLL 封装）
 
@@ -317,7 +337,7 @@ App端/
 | `BLL/Health/EquipmentBindService.swift` | 13 | users/getMyHeaderList、equipmentUser/* ×6、equipment/getEquipmenByApp、equipment/getCompatibleBluetoothList、firmware/getFirmwareUrlByParam、monitor/saveOrUpdateMonitorData、monitor/getWeightHomePageData、monitor/delMonitorDataByMonitorId |
 | `BLL/Health/AppleHealthSyncService.swift` | 1 | monitor/batchSavePlatformHealthData |
 | `BLL/Message/IMService.swift` | 2 | session/getGroup、session/getGroupMembers |
-| `DAL/IM/RongCloudManager.swift` | 1 | account/addRongImAccount |
+| `DAL/IM/RongCloudManager.swift` | 2 | account/getRongCloudConfig、account/addRongImAccount |
 | `DAL/OSS/OSSManager.swift` | 1 | cos/getCosSign |
 
 ---

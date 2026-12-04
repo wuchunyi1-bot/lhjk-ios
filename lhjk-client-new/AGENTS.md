@@ -24,6 +24,7 @@ openspec/
 │   ├── vouchers/
 │   ├── activate/
 │   ├── my-activities/
+│   └── medical-reports/
 └── changes/        # 进行中的变更提案（proposal / design / tasks / delta specs）
 ```
 

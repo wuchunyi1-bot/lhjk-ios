@@ -22,6 +22,13 @@ struct ScaleDeviceCardItem: Equatable {
     var showsUnbind: Bool { kind == .bound }
     var isSelectable: Bool { kind == .catalog }
 
+    /// 副标题：有蓝牙名就展示，没有展示 `--`。
+    var bluetoothNameLine: String {
+        let name = bluetoothName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let shown = name.isEmpty ? "--" : name
+        return "蓝牙名称：\(shown)"
+    }
+
     static func bound(from device: EquipmentUserVO) -> ScaleDeviceCardItem? {
         let userId = parseInt64(device.id)
         let typeId = firstNonEmpty(device.equipmentTypeId, device.equipmentId)
@@ -48,7 +55,7 @@ struct ScaleDeviceCardItem: Equatable {
             imageURL: device.imageURL,
             equipmentUserId: device.equipmentUserId,
             equipmentTypeId: nil,
-            bluetoothName: nil
+            bluetoothName: device.bluetoothName
         )
     }
 

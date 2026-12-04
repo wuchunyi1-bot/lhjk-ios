@@ -28,6 +28,17 @@ private struct RongCloudTokenResponse: Decodable {
     let token: String?
 }
 
+/// `GET /v1/account/getRongCloudConfig` 返回的 data 字段
+private struct RongCloudConfigResponse: Decodable {
+    let appKey: String?
+}
+
+private enum RongCloudConfigFetch {
+    case key(String)
+    case rejected
+    case unreachable
+}
+
 // MARK: - 融云 SDK 管理器 (DAL)
 
 /// 融云 SDK 封装管理器（基于 RongIMLibCore 5.x）
@@ -66,10 +77,27 @@ final class RongCloudManager {
     private(set) var currentToken: String?
     /// 系统 APNs deviceToken；SDK 尚未 init 时先暂存
     private var pendingDeviceToken: Data?
+    /// 本进程实际初始化使用的 App Key。融云 SDK 整个进程只能 init 一次。
+    private var initializedAppKey: String?
+    /// 配置请求失败后用缓存 key 初始化，回到前台需要再向服务端核对。
+    private var pendingConfigRefresh = false
+    /// 用户主动登出后，忽略随后的 token 错误回调，避免又去要 Token。
+    private var ignoreTokenRecovery = false
+    /// 同一次连接里 token 错误只重新要一次。
+    private var recoveringToken = false
+    /// `connect` 递增，用来丢掉过期的 logout 回调。
+    private var connectionGeneration = 0
+    private var ensureTask: Task<Void, Never>?
+    private let ensureLock = NSLock()
+    /// 本进程已初始化后又拿到了另一个 App Key，或切换了 API 环境。参数是给用户看的说明。
+    var onRequiresRelaunch: ((String) -> Void)?
 
     // MARK: - Token Storage Keys
 
     private static let tokenKey = "rc_im_token"
+    private static let appKeyStorageKey = "rc_im_app_key"
+    private static let tokenAppKeyStorageKey = "rc_im_token_app_key"
+    private static let authAccessTokenKey = "auth_access_token"
 
     // MARK: - Initialization
 
@@ -80,17 +108,50 @@ final class RongCloudManager {
 
     // MARK: - Public Methods
 
-    /// 初始化融云 SDK（App 启动时调用一次）
+    /// 登录成功、冷启动已登录、回到前台仍未连接时调用。同一时刻只跑一条链路。
+    func ensureConnected() {
+        ensureLock.lock()
+        if ensureTask != nil {
+            ensureLock.unlock()
+            return
+        }
+        let task = Task { [weak self] in
+            await self?.performEnsureConnected()
+            self?.finishEnsure()
+        }
+        ensureTask = task
+        ensureLock.unlock()
+    }
+
+    /// 登录页切换 API 环境。SDK 已初始化时无法更换 App Key，提示用户重新打开应用。
+    func handleEnvironmentChanged() {
+        guard isInitialized else { return }
+        ignoreTokenRecovery = true
+        connectionGeneration += 1
+        clearToken()
+        client.logout { _ in }
+        requestRelaunch(message: "环境已切换，需要重新打开应用")
+    }
+
+    /// 初始化融云 SDK。一个进程只执行一次，必须在拿到非空 App Key 之后。
     /// - Parameter appKey: 融云应用 Key
-    func initialize(appKey: String) {
+    private func initialize(appKey: String) {
         guard !isInitialized else {
             print("[RongCloud] SDK already initialized")
             return
         }
-        client.initWithAppKey(appKey, option: nil)
+        let key = appKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else {
+            print("[RongCloud] initialize skipped: empty appKey")
+            return
+        }
+        client.initWithAppKey(key, option: nil)
         setupConversationDelegate()
         registerCustomMessageTypes()
+        RongCloudMessageDelegate.shared.register()
         isInitialized = true
+        initializedAppKey = key
+        saveAppKey(key)
 
         // 开启 SDK 控制台日志（Debug 级别）
         #if DEBUG
@@ -98,7 +159,7 @@ final class RongCloudManager {
         print("[RongCloud] SDK log level: verbose")
         #endif
 
-        print("[RongCloud] SDK initialized with appKey: \(appKey.prefix(4))****")
+        print("[RongCloud] SDK initialized with appKey: \(key.prefix(4))****")
         applyPendingDeviceTokenIfNeeded()
     }
 
@@ -126,46 +187,32 @@ final class RongCloudManager {
         print("[RongCloud] Custom message types registered: AD:FileMsg, AD:VideoMsg, AD:SysNotify, AD:Vip, AD:ServiceComment, AD:CheckUserMsg")
     }
 
-    /// 登录后完整流程：调后端获取 Token → 存本地 → 连接融云
-    /// - 失败时自动重试 1 次（含 2s 延迟）
-    func fetchTokenAndConnect() {
-        guard isInitialized else {
-            print("[RongCloud] Error: SDK not initialized")
-            return
-        }
-
-        Task {
-            await fetchTokenWithRetry()
-        }
-    }
-
-    /// 用已存储的 Token 连接（冷启动恢复用）
-    func reconnect() {
-        guard let token = loadToken() else {
-            print("[RongCloud] reconnect → no stored token, skip")
-            return
-        }
-        print("[RongCloud] reconnect → token=\(token)")
-        connect(with: token)
-    }
-
     /// 连接融云服务（连上后融云 SDK 内部自动维持/重连，App 侧无需干预）
     /// - Parameter token: 融云 Token（从服务端获取）
-    func connect(with token: String) {
-        guard isInitialized else {
+    private func connect(with token: String) {
+        guard isInitialized, let appKey = initializedAppKey else {
             print("[RongCloud] Error: SDK not initialized")
             return
         }
+        guard UserDefaults.standard.string(forKey: Self.authAccessTokenKey) != nil else {
+            print("[RongCloud] connect skipped: no auth token")
+            return
+        }
 
+        connectionGeneration += 1
+        let generation = connectionGeneration
+        ignoreTokenRecovery = false
         currentToken = token
         saveToken(token)
+        saveTokenAppKey(appKey)
 
         connectionStatus = .connecting
         connectionStatusPublisher.send(.connecting)
         print("[RongCloud] Connecting...")
 
         client.connect(withToken: token, dbOpened: nil, success: { [weak self] userId in
-            guard let self = self else { return }
+            guard let self = self, generation == self.connectionGeneration else { return }
+            self.recoveringToken = false
             self.currentUserId = userId
             self.connectionStatus = .connected
             self.connectionStatusPublisher.send(.connected)
@@ -173,21 +220,23 @@ final class RongCloudManager {
             // 连接成功后同步服务端会话到本地，确保 getConversations 能查到最新数据
             self.syncConversationsFromServer()
         }, error: { [weak self] errorCode in
-            guard let self = self else { return }
+            guard let self = self, generation == self.connectionGeneration else { return }
             self.handleConnectionError(errorCode)
         })
     }
 
-    /// 断开融云连接并清除本地数据（登出时调用）
+    /// 断开融云连接并清除用户 Token（登出时调用）。App Key 缓存保留。
     func disconnect() {
+        ignoreTokenRecovery = true
+        let generation = connectionGeneration
         client.logout { [weak self] _ in
-            guard let self = self else { return }
+            guard let self = self, generation == self.connectionGeneration else { return }
             self.currentUserId = nil
             self.currentToken = nil
             self.connectionStatus = .disconnected
             self.connectionStatusPublisher.send(.disconnected)
             self.clearToken()
-            print("[RongCloud] Logged out, local data cleared")
+            print("[RongCloud] Logged out, user token cleared")
         }
     }
 
@@ -817,6 +866,119 @@ final class RongCloudManager {
         })
     }
 
+    private func finishEnsure() {
+        ensureLock.lock()
+        ensureTask = nil
+        ensureLock.unlock()
+    }
+
+    private func performEnsureConnected() async {
+        guard UserDefaults.standard.string(forKey: Self.authAccessTokenKey) != nil else {
+            print("[RongCloud] ensureConnected skipped: no auth token")
+            return
+        }
+        if connectionStatus == .connecting { return }
+        if isInitialized, connectionStatus == .connected, !pendingConfigRefresh { return }
+
+        ignoreTokenRecovery = false
+        recoveringToken = false
+        switch await fetchConfigWithRetry() {
+        case .key(let appKey):
+            await applyServerAppKey(appKey)
+        case .unreachable:
+            await reconnectWithoutConfig()
+        case .rejected:
+            print("[RongCloud] getRongCloudConfig rejected, stay disconnected")
+        }
+    }
+
+    private func applyServerAppKey(_ appKey: String) async {
+        pendingConfigRefresh = false
+        saveAppKey(appKey)
+        if isInitialized {
+            guard initializedAppKey == appKey else {
+                ignoreTokenRecovery = true
+                connectionGeneration += 1
+                clearToken()
+                client.logout { _ in }
+                requestRelaunch(message: "融云配置已变化，需要重新打开应用")
+                return
+            }
+            await connectIfNeeded()
+            return
+        }
+        initialize(appKey: appKey)
+        await connectIfNeeded()
+    }
+
+    /// 配置接口没打到时，用上次成对保存的 key 和 token 恢复。
+    private func reconnectWithoutConfig() async {
+        if isInitialized {
+            await connectIfNeeded()
+            return
+        }
+        guard let appKey = loadAppKey(),
+              let token = loadToken(),
+              loadTokenAppKey() == appKey else {
+            print("[RongCloud] config unreachable and no paired cache, stay disconnected")
+            return
+        }
+        pendingConfigRefresh = true
+        initialize(appKey: appKey)
+        connect(with: token)
+    }
+
+    private func connectIfNeeded() async {
+        guard isInitialized, connectionStatus != .connected, connectionStatus != .connecting else { return }
+        if let token = loadToken(), loadTokenAppKey() == initializedAppKey {
+            connect(with: token)
+            return
+        }
+        clearToken()
+        await fetchTokenWithRetry()
+    }
+
+    private func fetchConfigWithRetry() async -> RongCloudConfigFetch {
+        let first = await fetchConfigOnce()
+        if case .key = first { return first }
+        print("[RongCloud] getRongCloudConfig → retrying in 2s...")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+        return await fetchConfigOnce()
+    }
+
+    private func fetchConfigOnce() async -> RongCloudConfigFetch {
+        guard UserDefaults.standard.string(forKey: Self.authAccessTokenKey) != nil else {
+            return .rejected
+        }
+        do {
+            let response: APIResponse<RongCloudConfigResponse> = try await APIManager.shared
+                .getAsync(
+                    path: "/v1/account/getRongCloudConfig",
+                    parameters: nil,
+                    responseType: APIResponse<RongCloudConfigResponse>.self
+                )
+            guard response.isSuccess,
+                  let appKey = response.data?.appKey?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !appKey.isEmpty else {
+                print("[RongCloud] getRongCloudConfig ✗ code=\(response.code) msg=\(response.msg ?? "")")
+                return .rejected
+            }
+            print("[RongCloud] getRongCloudConfig ✓ appKey=\(appKey.prefix(4))****")
+            return .key(appKey)
+        } catch {
+            print("[RongCloud] getRongCloudConfig ✗ error: \(error.localizedDescription)")
+            return .unreachable
+        }
+    }
+
+    private func requestRelaunch(message: String) {
+        print("[RongCloud] relaunch required: \(message)")
+        let notify = onRequiresRelaunch
+        DispatchQueue.main.async {
+            notify?(message)
+        }
+    }
+
     /// 调后端获取 Token，失败重试 1 次
     private func fetchTokenWithRetry() async {
         print("[RongCloud] fetchToken → calling POST /v1/account/addRongImAccount")
@@ -841,6 +1003,9 @@ final class RongCloudManager {
 
     /// 单次请求 Token
     private func fetchTokenOnce() async -> String? {
+        guard UserDefaults.standard.string(forKey: Self.authAccessTokenKey) != nil else {
+            return nil
+        }
         do {
             let response: APIResponse<RongCloudTokenResponse> = try await APIManager.shared
                 .postAsync(
@@ -868,6 +1033,7 @@ final class RongCloudManager {
         case .RC_CONN_TOKEN_INCORRECT, .RC_CONN_TOKEN_EXPIRE:
             connectionStatus = .tokenIncorrect
             print("[RongCloud] ✗ Connect failed: \(desc)")
+            recoverFromTokenError()
         default:
             connectionStatus = .disconnected
             print("[RongCloud] ✗ Connect failed: \(desc) (SDK will auto-retry)")
@@ -892,6 +1058,21 @@ final class RongCloudManager {
 
     // MARK: - Token Persistence
 
+    /// Token 与当前 App Key 不匹配时丢掉本地 token，再向业务服务器要一次。只补一次。
+    private func recoverFromTokenError() {
+        guard !ignoreTokenRecovery, !recoveringToken else { return }
+        recoveringToken = true
+        clearToken()
+        let generation = connectionGeneration
+        client.logout { [weak self] _ in
+            guard let self = self, generation == self.connectionGeneration else { return }
+            self.currentUserId = nil
+            self.currentToken = nil
+            self.connectionStatus = .disconnected
+            Task { await self.fetchTokenWithRetry() }
+        }
+    }
+
     private func saveToken(_ token: String) {
         UserDefaults.standard.set(token, forKey: Self.tokenKey)
     }
@@ -906,6 +1087,32 @@ final class RongCloudManager {
 
     private func clearToken() {
         UserDefaults.standard.removeObject(forKey: Self.tokenKey)
+        UserDefaults.standard.removeObject(forKey: Self.tokenAppKeyStorageKey)
+        currentToken = nil
+    }
+
+    private func saveAppKey(_ appKey: String) {
+        UserDefaults.standard.set(appKey, forKey: Self.appKeyStorageKey)
+    }
+
+    private func loadAppKey() -> String? {
+        let appKey = UserDefaults.standard.string(forKey: Self.appKeyStorageKey)
+        if let appKey = appKey, !appKey.isEmpty {
+            return appKey
+        }
+        return nil
+    }
+
+    private func saveTokenAppKey(_ appKey: String) {
+        UserDefaults.standard.set(appKey, forKey: Self.tokenAppKeyStorageKey)
+    }
+
+    private func loadTokenAppKey() -> String? {
+        let appKey = UserDefaults.standard.string(forKey: Self.tokenAppKeyStorageKey)
+        if let appKey = appKey, !appKey.isEmpty {
+            return appKey
+        }
+        return nil
     }
 
     // MARK: - RCConversationDelegate Bridge

@@ -7,6 +7,7 @@ final class GroupMembersViewController: BaseViewController {
 
     private let viewModel: GroupMembersViewModel
     private var cancellables = Set<AnyCancellable>()
+    private var expandedMemberIds = Set<String>()
 
     private lazy var tableView: UITableView = {
         let tv = UITableView(frame: .zero, style: .plain)
@@ -16,7 +17,8 @@ final class GroupMembersViewController: BaseViewController {
         tv.register(GroupMemberCell.self, forCellReuseIdentifier: GroupMemberCell.reuseID)
         tv.dataSource = self
         tv.delegate = self
-        tv.rowHeight = 84
+        tv.rowHeight = UITableView.automaticDimension
+        tv.estimatedRowHeight = 84
         tv.contentInset = UIEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
         tv.contentInsetAdjustmentBehavior = .never
         return tv
@@ -121,7 +123,41 @@ extension GroupMembersViewController: UITableViewDataSource, UITableViewDelegate
             return UITableViewCell()
         }
         let member = viewModel.members[indexPath.row]
-        cell.configure(member, isSelf: viewModel.isSelf(member))
+        let key = memberKey(member, row: indexPath.row)
+        let textWidth = max(0, tableView.bounds.width - 16 - 16 - 12 - 48 - 14 - 12)
+        cell.configure(
+            member,
+            isSelf: viewModel.isSelf(member),
+            summaryExpanded: expandedMemberIds.contains(key),
+            textWidth: textWidth
+        ) { [weak self] in
+            self?.toggleSummary(key: key, at: indexPath)
+        }
         return cell
+    }
+
+    private func memberKey(_ member: ImSessionDetails, row: Int) -> String {
+        let id = member.userId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !id.isEmpty { return id }
+        return "row-\(row)-\(member.displayName)"
+    }
+
+    private func toggleSummary(key: String, at indexPath: IndexPath) {
+        guard indexPath.row < viewModel.members.count else { return }
+        let expanded: Bool
+        if expandedMemberIds.contains(key) {
+            expandedMemberIds.remove(key)
+            expanded = false
+        } else {
+            expandedMemberIds.insert(key)
+            expanded = true
+        }
+        guard let cell = tableView.cellForRow(at: indexPath) as? GroupMemberCell else { return }
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            self.tableView.beginUpdates()
+            cell.setSummaryExpanded(expanded)
+            cell.contentView.layoutIfNeeded()
+            self.tableView.endUpdates()
+        }
     }
 }

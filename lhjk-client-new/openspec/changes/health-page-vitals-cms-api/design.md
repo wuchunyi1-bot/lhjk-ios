@@ -66,7 +66,7 @@
 | 饮食运动 | 见下节「饮食运动卡」；不使用 `steps` 单值 |
 | 血脂 | 见下节「血脂卡」；不使用单值 |
 
-无数据展示 `--`；状态用 `result` / `resultType`。
+无数据展示 `--`；状态用 `result` / `resultType`。卡片上的测量数字向上取整为整数，单位、状态、日期和圆环进度不取整。
 
 ### 4.1 饮食运动卡（cardType = 10）
 
@@ -74,9 +74,9 @@ Hub 网格独立三列布局（标题 12 / 标签 8 / 数字 12 Medium / 圆环 
 
 | 列 | 字段 | 规则 |
 |----|------|------|
-| 今日摄入 | `dietSportData.intake` | 整数截断 |
-| 还可摄入 | `dietSportData.remainingIntake` | 整数截断；`< 0` 展示 0 |
-| 今日消耗 | `sport.consumeNum` | 整数截断 |
+| 今日摄入 | `dietSportData.intake` | 向上取整 |
+| 还可摄入 | `dietSportData.remainingIntake` | 向上取整；`< 0` 先展示 0 |
+| 今日消耗 | `sport.consumeNum` | 向上取整 |
 
 推荐摄入 = `calculateCaloricVo.finalIntake`（否则 `totalCalories`）。
 

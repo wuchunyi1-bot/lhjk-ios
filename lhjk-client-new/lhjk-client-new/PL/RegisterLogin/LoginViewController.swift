@@ -1403,7 +1403,10 @@ final class LoginViewController: BaseViewController {
 
     private func presentEnvironmentSheet() {
         let sheet = EnvironmentSwitchSheet(current: APIManager.shared.environment)
-        sheet.onSelect = { APIManager.shared.environment = $0 }
+        sheet.onSelect = { environment in
+            APIManager.shared.environment = environment
+            RongCloudManager.shared.handleEnvironmentChanged()
+        }
         present(sheet, animated: false)
     }
 

@@ -4,7 +4,7 @@ import Foundation
 
 /// H5 页面路由配置 — 健康体征监测等内嵌页
 ///
-/// 健康模块体征监测由 H5 承载；打开时按宿主文档拼接 `token` + `platform=ios` + `senior`（1 开启 / 0 关闭）。
+/// 健康模块体征监测由 H5 承载；打开时按宿主文档拼接 `token` + `platform=ios` + `senior`（1 开启 / 0 关闭）+ `versionCode`（Build）。
 /// 其它 WebView（协议页等）不在此扩展鉴权逻辑。
 enum H5Config {
 
@@ -328,7 +328,8 @@ enum H5Config {
         }
         queryItems.append(("platform", "ios"))
         queryItems.append(("senior", UserDefaults.standard.bool(forKey: "fd_senior_mode") ? "1" : "0"))
-        for (key, value) in extraQuery where !value.isEmpty && key != "senior" {
+        queryItems.append(("versionCode", String(AppVersionService.shared.localVersionCode)))
+        for (key, value) in extraQuery where !value.isEmpty && key != "senior" && key != "versionCode" {
             queryItems.append((key, value))
         }
 

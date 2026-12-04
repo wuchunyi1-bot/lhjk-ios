@@ -188,6 +188,15 @@
 		A599A51D304039FA00D943EA /* CartItemCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A599A51B304039FA00D943EA /* CartItemCell.swift */; };
 		A599B60830204B9B0012086A /* MessageSegmentedControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = A599B60630204B9B0012086A /* MessageSegmentedControl.swift */; };
 		A599F83030B68E10009D9241 /* MyBenefitsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A599F82F30B68E10009D9241 /* MyBenefitsViewController.swift */; };
+		A59B767230C019670028BBA7 /* MedicalReportDetailViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766730C019670028BBA7 /* MedicalReportDetailViewController.swift */; };
+		A59B767330C019670028BBA7 /* MedicalReportAccessSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766F30C019670028BBA7 /* MedicalReportAccessSession.swift */; };
+		A59B767430C019670028BBA7 /* MedicalReportDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766530C019670028BBA7 /* MedicalReportDetailViewModel.swift */; };
+		A59B767530C019670028BBA7 /* MedicalReportFilePreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766330C019670028BBA7 /* MedicalReportFilePreview.swift */; };
+		A59B767630C019670028BBA7 /* MedicalReportsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766D30C019670028BBA7 /* MedicalReportsViewModel.swift */; };
+		A59B767730C019670028BBA7 /* MedicalReportsViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B767030C019670028BBA7 /* MedicalReportsViewController.swift */; };
+		A59B767830C019670028BBA7 /* MedicalReportUploadViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766930C019670028BBA7 /* MedicalReportUploadViewModel.swift */; };
+		A59B767930C019670028BBA7 /* MedicalReportUploadViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766B30C019670028BBA7 /* MedicalReportUploadViewController.swift */; };
+		A59B767A30C019670028BBA7 /* MedicalReportCardCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59B766130C019670028BBA7 /* MedicalReportCardCell.swift */; };
 		A59C1E3A3099810900CAE697 /* HomeAppointmentsCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = A59C1E393099810900CAE697 /* HomeAppointmentsCell.swift */; };
 		A5A1FCB83013053200A519EB /* OrderStatusActionFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A1FCB73013053200A519EB /* OrderStatusActionFlow.swift */; };
 		A5A2601230B7D46C005B6BE1 /* BenefitUsageDetailViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5A2601130B7D46C005B6BE1 /* BenefitUsageDetailViewModel.swift */; };
@@ -639,6 +648,15 @@
 		A599A51B304039FA00D943EA /* CartItemCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CartItemCell.swift; sourceTree = "<group>"; };
 		A599B60630204B9B0012086A /* MessageSegmentedControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageSegmentedControl.swift; sourceTree = "<group>"; };
 		A599F82F30B68E10009D9241 /* MyBenefitsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyBenefitsViewController.swift; sourceTree = "<group>"; };
+		A59B766130C019670028BBA7 /* MedicalReportCardCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportCardCell.swift; sourceTree = "<group>"; };
+		A59B766330C019670028BBA7 /* MedicalReportFilePreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportFilePreview.swift; sourceTree = "<group>"; };
+		A59B766530C019670028BBA7 /* MedicalReportDetailViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportDetailViewModel.swift; sourceTree = "<group>"; };
+		A59B766730C019670028BBA7 /* MedicalReportDetailViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportDetailViewController.swift; sourceTree = "<group>"; };
+		A59B766930C019670028BBA7 /* MedicalReportUploadViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportUploadViewModel.swift; sourceTree = "<group>"; };
+		A59B766B30C019670028BBA7 /* MedicalReportUploadViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportUploadViewController.swift; sourceTree = "<group>"; };
+		A59B766D30C019670028BBA7 /* MedicalReportsViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportsViewModel.swift; sourceTree = "<group>"; };
+		A59B766F30C019670028BBA7 /* MedicalReportAccessSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportAccessSession.swift; sourceTree = "<group>"; };
+		A59B767030C019670028BBA7 /* MedicalReportsViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedicalReportsViewController.swift; sourceTree = "<group>"; };
 		A59C1E393099810900CAE697 /* HomeAppointmentsCell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HomeAppointmentsCell.swift; sourceTree = "<group>"; };
 		A5A1FCB73013053200A519EB /* OrderStatusActionFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OrderStatusActionFlow.swift; sourceTree = "<group>"; };
 		A5A2601130B7D46C005B6BE1 /* BenefitUsageDetailViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BenefitUsageDetailViewModel.swift; sourceTree = "<group>"; };
@@ -1571,6 +1589,7 @@
 		A590FC8A2FEA91170056EF52 /* My */ = {
 			isa = PBXGroup;
 			children = (
+				A59B767130C019670028BBA7 /* MedicalReports */,
 				A5C13256303D8CB70047F06D /* Activate */,
 				A5A6F51D2FFF7C700065C921 /* Vouchers */,
 				A5A6F5132FFF7BFE0065C921 /* Address */,
@@ -1939,6 +1958,78 @@
 				A599B60630204B9B0012086A /* MessageSegmentedControl.swift */,
 			);
 			path = Components;
+			sourceTree = "<group>";
+		};
+		A59B766230C019670028BBA7 /* Cells */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766130C019670028BBA7 /* MedicalReportCardCell.swift */,
+			);
+			path = Cells;
+			sourceTree = "<group>";
+		};
+		A59B766430C019670028BBA7 /* Components */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766330C019670028BBA7 /* MedicalReportFilePreview.swift */,
+			);
+			path = Components;
+			sourceTree = "<group>";
+		};
+		A59B766630C019670028BBA7 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766530C019670028BBA7 /* MedicalReportDetailViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		A59B766830C019670028BBA7 /* Detail */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766630C019670028BBA7 /* ViewModels */,
+				A59B766730C019670028BBA7 /* MedicalReportDetailViewController.swift */,
+			);
+			path = Detail;
+			sourceTree = "<group>";
+		};
+		A59B766A30C019670028BBA7 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766930C019670028BBA7 /* MedicalReportUploadViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		A59B766C30C019670028BBA7 /* Upload */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766A30C019670028BBA7 /* ViewModels */,
+				A59B766B30C019670028BBA7 /* MedicalReportUploadViewController.swift */,
+			);
+			path = Upload;
+			sourceTree = "<group>";
+		};
+		A59B766E30C019670028BBA7 /* ViewModels */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766D30C019670028BBA7 /* MedicalReportsViewModel.swift */,
+			);
+			path = ViewModels;
+			sourceTree = "<group>";
+		};
+		A59B767130C019670028BBA7 /* MedicalReports */ = {
+			isa = PBXGroup;
+			children = (
+				A59B766230C019670028BBA7 /* Cells */,
+				A59B766430C019670028BBA7 /* Components */,
+				A59B766830C019670028BBA7 /* Detail */,
+				A59B766C30C019670028BBA7 /* Upload */,
+				A59B766E30C019670028BBA7 /* ViewModels */,
+				A59B766F30C019670028BBA7 /* MedicalReportAccessSession.swift */,
+				A59B767030C019670028BBA7 /* MedicalReportsViewController.swift */,
+			);
+			path = MedicalReports;
 			sourceTree = "<group>";
 		};
 		A5A6F4C92FFF7AB80065C921 /* ViewModels */ = {
@@ -3570,6 +3661,15 @@
 				A5B48010302DA29400319851 /* NotificationMessageMapper.swift in Sources */,
 				A5A6F4FF2FFF7BBD0065C921 /* SysNotifyCell.swift in Sources */,
 				A5ACE2463000F57B00056C52 /* ServicePackageDetailViewModel.swift in Sources */,
+				A59B767230C019670028BBA7 /* MedicalReportDetailViewController.swift in Sources */,
+				A59B767330C019670028BBA7 /* MedicalReportAccessSession.swift in Sources */,
+				A59B767430C019670028BBA7 /* MedicalReportDetailViewModel.swift in Sources */,
+				A59B767530C019670028BBA7 /* MedicalReportFilePreview.swift in Sources */,
+				A59B767630C019670028BBA7 /* MedicalReportsViewModel.swift in Sources */,
+				A59B767730C019670028BBA7 /* MedicalReportsViewController.swift in Sources */,
+				A59B767830C019670028BBA7 /* MedicalReportUploadViewModel.swift in Sources */,
+				A59B767930C019670028BBA7 /* MedicalReportUploadViewController.swift in Sources */,
+				A59B767A30C019670028BBA7 /* MedicalReportCardCell.swift in Sources */,
 				A53EF9D630088E2C00ED9E5A /* AddressEditViewModel.swift in Sources */,
 				A5A6F5352FFF7D5F0065C921 /* FileManager.swift in Sources */,
 				A5A6F5432FFF7E720065C921 /* ConversationListViewModel.swift in Sources */,

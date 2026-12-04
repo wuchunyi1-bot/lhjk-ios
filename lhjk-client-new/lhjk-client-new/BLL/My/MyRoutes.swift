@@ -81,49 +81,34 @@ enum MyRoutes {
         r.register(path: "/me/membership/open") { _ in PlaceholderViewController(title: "开通会员") }
         r.register(path: "/me/family")      { _ in FamilyViewController() }
 
-        // 体检报告单 → H5 `#/medical-reports`（宿主接入文档）
+        // 体检报告单 → 原生列表 / 上传 / 详情
         r.register(path: "/me/medical-reports") { _ in
-            WebViewController(
-                urlString: H5Config.medicalReportsPageURL.absoluteString,
-                title: "体检报告单"
-            )
+            MedicalReportsViewController()
         }
-        r.register(path: "/me/medical-reports/upload") { _ in
-            WebViewController(
-                urlString: H5Config.medicalReportsUploadPageURL.absoluteString,
-                title: "上传体检报告"
-            )
+        r.register(path: "/me/medical-reports/upload") { params in
+            MedicalReportUploadViewController(reportId: Self.medicalReportId(from: params))
         }
         r.register(path: "/me/medical-reports/detail") { params in
-            let reportId = (params["reportId"] as? String)
-                ?? (params["id"] as? String)
-                ?? ""
-            return WebViewController(
-                urlString: H5Config.medicalReportsDetailPageURL(reportId: reportId).absoluteString,
-                title: "报告详情"
+            let reportId = Self.medicalReportId(from: params) ?? 0
+            let tab = params["tab"] as? String
+            return MedicalReportDetailViewController(
+                reportId: reportId,
+                opensInterpretation: tab == "result"
             )
         }
 
-        // 文档路径别名（与 H5 hash 对齐）
         r.register(path: "/medical-reports") { _ in
-            WebViewController(
-                urlString: H5Config.medicalReportsPageURL.absoluteString,
-                title: "体检报告单"
-            )
+            MedicalReportsViewController()
         }
-        r.register(path: "/medical-reports/upload") { _ in
-            WebViewController(
-                urlString: H5Config.medicalReportsUploadPageURL.absoluteString,
-                title: "上传体检报告"
-            )
+        r.register(path: "/medical-reports/upload") { params in
+            MedicalReportUploadViewController(reportId: Self.medicalReportId(from: params))
         }
         r.register(path: "/medical-reports/detail") { params in
-            let reportId = (params["reportId"] as? String)
-                ?? (params["id"] as? String)
-                ?? ""
-            return WebViewController(
-                urlString: H5Config.medicalReportsDetailPageURL(reportId: reportId).absoluteString,
-                title: "报告详情"
+            let reportId = Self.medicalReportId(from: params) ?? 0
+            let tab = params["tab"] as? String
+            return MedicalReportDetailViewController(
+                reportId: reportId,
+                opensInterpretation: tab == "result"
             )
         }
 
@@ -297,5 +282,11 @@ enum MyRoutes {
             return number.stringValue
         }
         return nil
+    }
+
+    private static func medicalReportId(from params: [String: Any]) -> Int64? {
+        let raw = stringParam(params["reportId"]) ?? stringParam(params["id"])
+        guard let raw else { return nil }
+        return Int64(raw)
     }
 }

@@ -36,13 +36,8 @@ final class ScaleDeviceCardCell: UITableViewCell {
 
     func configure(_ item: ScaleDeviceCardItem) {
         nameLabel.text = item.name
-        if item.code.isEmpty {
-            codeLabel.isHidden = true
-            codeLabel.text = nil
-        } else {
-            codeLabel.isHidden = false
-            codeLabel.text = "设备编码｜\(item.code)"
-        }
+        codeLabel.isHidden = false
+        codeLabel.text = item.bluetoothNameLine
 
         unbindButton.isHidden = !item.showsUnbind
         chevronView.isHidden = !item.isSelectable

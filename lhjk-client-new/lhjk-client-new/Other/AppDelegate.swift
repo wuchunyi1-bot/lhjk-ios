@@ -85,6 +85,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     /// 冷启动不主动弹系统授权框；仅在系统已授权时注册 APNs（引导见登录后 App 内弹窗 PRD §5.7）
     private func configurePushNotification(_ application: UIApplication) {
+        UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             let authorized = settings.authorizationStatus == .authorized
                 || settings.authorizationStatus == .provisional
@@ -101,9 +102,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     private func configureThirdPartySDKs() {
-        // 融云 IM SDK
-        RongCloudManager.shared.initialize(appKey: "k51hidwqkor2b")
-        RongCloudMessageDelegate.shared.register()
+        // 融云 App Key 在登录后向服务端获取，不在启动时初始化。
 
         // 微信 Open SDK（登录 / 分享 / 支付统一入口；AppID 见 WeChatConfig）
         WeChatSDKManager.shared.register()
@@ -140,6 +139,22 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
     private func configureRoutes() {
         RouteSetup.registerAll()
+    }
+}
+
+extension AppDelegate: UNUserNotificationCenterDelegate {
+
+    /// App 在前台时也展示系统横幅，样式与退后台、离线推送相同。
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        var options: UNNotificationPresentationOptions = [.banner, .list]
+        if notification.request.content.sound != nil {
+            options.insert(.sound)
+        }
+        completionHandler(options)
     }
 }
 

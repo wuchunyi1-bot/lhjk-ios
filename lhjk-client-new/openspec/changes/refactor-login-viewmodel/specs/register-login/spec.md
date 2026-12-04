@@ -76,7 +76,7 @@ ViewModel SHALL 封装所有 LoginService API 调用，VC 不直接访问任何 
 - **THEN** 执行以下操作：
   1. 持久化 Token：`APIManager.shared.setCredential(credential)`
   2. 存储手机号：`UserDefaults.standard.set(phone, forKey:)`
-  3. 连接 IM：`rongCloudManager.fetchTokenAndConnect()`
+  3. 连接 IM：`rongCloudManager.ensureConnected()`
   4. 检查 onboarding：`userManager.checkNeedOnboarding()`
   5. 若需要 onboarding → `presentOnboardingPublisher` 发出
   6. `navigateToHomePublisher` 发出

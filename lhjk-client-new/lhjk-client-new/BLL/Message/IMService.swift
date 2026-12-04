@@ -179,30 +179,20 @@ final class IMService {
         if inForeground {
             let viewingThisChat = withState { foregroundConversationId == msg.conversationId }
             if viewingThisChat { return }
-            if soundOn {
-                AudioServicesPlaySystemSound(1007)
-            }
-            if vibrationOn {
-                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-            }
-            return
         }
-
-        if soundOn {
-            postBackgroundAlert(msg, vibrateIfBlocked: vibrationOn)
-            return
-        }
-        if vibrationOn {
-            AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
-        }
+        postMessageBanner(msg, sound: soundOn, vibration: vibrationOn)
     }
 
-    private func postBackgroundAlert(_ msg: ChatMessage, vibrateIfBlocked: Bool) {
+    /// 前台和退后台都走本地通知。前台由 `willPresent` 把横幅画出来。
+    private func postMessageBanner(_ msg: ChatMessage, sound: Bool, vibration: Bool) {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             let status = settings.authorizationStatus
             let allowed = status == .authorized || status == .provisional || status == .ephemeral
             guard allowed else {
-                if vibrateIfBlocked {
+                if sound {
+                    AudioServicesPlaySystemSound(1007)
+                }
+                if vibration {
                     AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
                 }
                 return
@@ -212,7 +202,9 @@ final class IMService {
             content.title = name.isEmpty ? "新消息" : name
             let body = msg.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             content.body = body.isEmpty ? "你收到一条新消息" : body
-            content.sound = .default
+            if sound {
+                content.sound = .default
+            }
             if let conversationId = msg.conversationId, !conversationId.isEmpty {
                 content.threadIdentifier = conversationId
             }
@@ -222,6 +214,9 @@ final class IMService {
                 trigger: nil
             )
             UNUserNotificationCenter.current().add(request)
+            if vibration && !sound {
+                AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+            }
         }
     }
 

@@ -21,6 +21,8 @@ struct ImSessionDetails: Decodable {
     let userImg: String?
     let imageUrl: String?
     let roleName: String?
+    /// 医师、药师等成员简介。空则列表不展示。
+    let summary: String?
     let repeatMark: Int?
     let departmentName: String?
     let doctorType: Int?
@@ -58,10 +60,14 @@ struct ImSessionDetails: Decodable {
         }
     }
 
+    var summaryText: String {
+        summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, sessionId, groupId, identity, userId, mute
         case createTime, createId, modifyTime, modifyId
-        case userName, nickname, nickName, userImg, imageUrl, roleName, repeatMark
+        case userName, nickname, nickName, userImg, imageUrl, roleName, summary, repeatMark
         case departmentName, doctorType, healthId
     }
 
@@ -85,6 +91,7 @@ struct ImSessionDetails: Decodable {
         userImg = try c.decodeIfPresent(String.self, forKey: .userImg)
         imageUrl = try c.decodeIfPresent(String.self, forKey: .imageUrl)
         roleName = try c.decodeIfPresent(String.self, forKey: .roleName)
+        summary = try c.decodeIfPresent(String.self, forKey: .summary)
         repeatMark = c.decodeFlexibleInt(.repeatMark)
         departmentName = try c.decodeIfPresent(String.self, forKey: .departmentName)
         doctorType = c.decodeFlexibleInt(.doctorType)

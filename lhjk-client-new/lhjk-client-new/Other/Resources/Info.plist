@@ -92,6 +92,8 @@
 	<string>需要使用蓝牙来连接附近的设备</string>
 	<key>NSCameraUsageDescription</key>
 	<string>用于拍摄头像，以及扫描权益卡二维码完成绑定</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用于验证您的身份后查看体检报告</string>
 	<key>NSHealthShareUsageDescription</key>
 	<string>用来同步血压、体重、血氧、饮水、体温、基础体温和体能训练</string>
 	<key>NSHealthUpdateUsageDescription</key>

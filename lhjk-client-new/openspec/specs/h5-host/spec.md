@@ -9,13 +9,14 @@ App 用 `WebViewController` 承载 H5。交互分两层：**打开页面**（URL
 
 ## 1. 打开 H5
 
-形态：`{baseURL}/#/{path}?token={access_token}&platform=ios&senior={0\|1}&{业务参数}`
+形态：`{baseURL}/#/{path}?token={access_token}&platform=ios&senior={0\|1}&versionCode={build}&{业务参数}`
 
 | 参数 | 必填 | 说明 |
 |------|------|------|
 | `token` | 需登录页 | `auth_access_token`；H5 读取后从地址栏移除 |
 | `platform` | 建议 | 固定 `ios` |
 | `senior` | 是 | 长辈模式：`1` 开启，`0` 关闭。跳转时读本地 `fd_senior_mode`，链接里自带的同名参数不覆盖 |
+| `versionCode` | 是 | 本机 Build，即 `CFBundleVersion` 解析出的整数，与 `AppVersionService.localVersionCode` 相同。不是 `1.0.0` 这种版本名。链接里自带的同名参数不覆盖 |
 
 入口：
 
@@ -29,7 +30,7 @@ App 用 `WebViewController` 承载 H5。交互分两层：**打开页面**（URL
 `FundeH5:/package/bridge?packageId=123&hospitalId=456` 打开后即为：
 
 ```
-{base}/#/package/bridge?packageId=123&hospitalId=456&token=xxx&platform=ios&senior=0
+{base}/#/package/bridge?packageId=123&hospitalId=456&token=xxx&platform=ios&senior=0&versionCode=1
 ```
 
 ---
@@ -54,7 +55,6 @@ H5 hash 路径由 `H5Config` 拼接；饮食运动根路径为 `exercise-food`�
 | 健康评估 | `#/health-assessment` | — | `/me/health-assessment`、`/health-assessment` |
 | 健康测评 | `#/health-evaluations` | — | `/me/health-evaluations`、`/health-evaluations` |
 | 饮食方案 | `#/diet-plan` | `date` 可选（`yyyy-MM-dd`，默认当天） | `/me/diet-plan`、`/diet-plan` |
-| 体检报告 | `#/medical-reports` `/detail` `/upload` | 详情 `reportId` | `/me/medical-reports*` |
 | 监测方案 | `#/monitoring-plan` `/{key}` | `type` 可选 | `/me/monitoring-plan` |
 | 用药 | `#/medication` | — | `/medication` |
 | 营养补剂 | `#/supplement` | — | `/supplement`（健康 Tab / CMS 列表） |
@@ -77,7 +77,7 @@ H5 hash 路径由 `H5Config` 拼接；饮食运动根路径为 `exercise-food`�
 
 | Handler | 方向 | 用途 |
 |---------|------|------|
-| **`FundeBridge`** | H5 → Native | 套餐跳转、饮食方案保存食谱到相册、体检报告文档预览、原生扫码、相机权限 |
+| **`FundeBridge`** | H5 → Native | 套餐跳转、饮食方案保存食谱到相册、文档预览、原生扫码、相机权限 |
 | `FundeNative` | 双向 | 体重 BLE：`ble.getStatus` / `ble.openManager` + emit 事件 |
 
 `FundeBridge` 消息体为扁平 JSON（字段在顶层，**不是** `{ action, params }` 嵌套）：
@@ -106,7 +106,7 @@ H5 调用：`window.webkit.messageHandlers.FundeBridge.postMessage(payload)`。
 
 `fileName` 缺省「食谱清单.png」，`bizType` 缺省 `dietPoster`。宿主用登录态 `GET /v1/diningScheme/downloadDietPoster` 按二进制取图并写入相册。
 
-体检报告详情「查看原件」同一通道。图片仍由 H5 自己预览；`pdf`、`doc`、`docx`、`xls`、`xlsx`、`ppt`、`pptx` 交给宿主。无异步结果回传。
+H5 详情里的「查看原件」走同一通道。图片仍由 H5 自己预览；`pdf`、`doc`、`docx`、`xls`、`xlsx`、`ppt`、`pptx` 交给宿主。无异步结果回传。原生体检报告不走这条通道，见 `openspec/specs/medical-reports/spec.md`。
 
 ```json
 {
@@ -170,7 +170,7 @@ window.FundeScanCodeCallback({
 
 `result` 为扫码原文，不拼接 token 或其它 query。`scanType` 含 `qrCode` 时只识别二维码。
 
-体检报告和 AI 饮食点「拍照」走同一通道申请相机权限。选图仍由 H5 文件输入完成，App 不回传图片。
+AI 饮食点「拍照」走同一通道申请相机权限。选图仍由 H5 文件输入完成，App 不回传图片。原生体检报告上传由 App 自己打开相机或相册。
 
 ```json
 {
@@ -209,14 +209,20 @@ CMS 统一配 `FundeH5:/package/bridge?packageId=&hospitalId=`。H5 展示「查
 
 ## Requirements
 
-### Requirement: 打开 H5 携带 platform 与 token
+### Requirement: 打开 H5 携带 platform、token 与 versionCode
 
-App 经 `WebViewController` 打开需登录的 H5 时 SHALL 拼接 `platform=ios`；有登录态时 SHALL 拼接 `token`。
+App 经 `H5Config` 打开 hash H5 时 SHALL 拼接 `platform=ios` 与 `versionCode`；有登录态时 SHALL 拼接 `token`。`versionCode` 取 `CFBundleVersion` 解析出的正整数；解析失败时与检查更新相同，回退为短版本号去掉点号后的整数。协议静态页不拼这组参数。
 
 #### Scenario: CMS FundeH5
 
 - **WHEN** 栏位 `pageUrl` 为 `FundeH5:/package/bridge?packageId=123&hospitalId=456`
-- **THEN** 打开 `{base}/#/package/bridge?packageId=123&hospitalId=456&token=…&platform=ios`
+- **THEN** 打开 `{base}/#/package/bridge?packageId=123&hospitalId=456&token=…&platform=ios&senior=…&versionCode={Build}`
+
+#### Scenario: versionCode 固定为本机 Build
+
+- **WHEN** `Info.plist` 的 `CFBundleVersion` 为 `1`
+- **THEN** H5 查询参数包含 `versionCode=1`
+- **AND** 业务参数或 `FundeH5` 链接自带的 `versionCode` 不覆盖该值
 
 ### Requirement: 注册 FundeBridge
 
@@ -260,7 +266,7 @@ App 经 `WebViewController` 打开需登录的 H5 时 SHALL 拼接 `platform=ios
 
 ### Requirement: FundeBridge 预览报告原件
 
-体检报告详情「查看原件」中的文档 SHALL 经 `FundeBridge` `action=previewDocument` 由宿主下载并预览。图片预览不走该动作。投递成功后无异步回传。
+H5 页面「查看原件」中的文档 SHALL 经 `FundeBridge` `action=previewDocument` 由宿主下载并预览。图片预览不走该动作。投递成功后无异步回传。原生体检报告详情自行预览原件。
 
 #### Scenario: 打开文档
 
@@ -324,7 +330,7 @@ H5 `action=getLocation` SHALL 由宿主取一次当前位置，并固定调用 `
 
 ### Requirement: FundeBridge 相机权限
 
-体检报告和 AI 饮食 H5 点「拍照」时，SHALL 经 `FundeBridge` `action=requestCameraPermission` 由宿主处理相机权限。选图仍由 H5 文件输入完成，宿主不回传图片。
+AI 饮食 H5 点「拍照」时，SHALL 经 `FundeBridge` `action=requestCameraPermission` 由宿主处理相机权限。选图仍由 H5 文件输入完成，宿主不回传图片。原生体检报告上传不走该动作。
 
 #### Scenario: 回传授权结果
 

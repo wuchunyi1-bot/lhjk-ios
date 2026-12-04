@@ -690,6 +690,7 @@ struct MyBoundDevice: Decodable, Equatable {
     let equipmentUserId: Int64?
     let title: String
     let subtitle: String
+    let bluetoothName: String?
     let imageURL: String?
     let bindingTime: String?
 
@@ -738,6 +739,7 @@ struct MyBoundDevice: Decodable, Equatable {
         let subtitle = [model, bluetooth, serial].compactMap { $0 }.first { $0 != resolvedTitle } ?? ""
         self.title = resolvedTitle
         self.subtitle = subtitle
+        self.bluetoothName = bluetooth
         self.imageURL = Self.first(
             Self.string(container, .imgUrl),
             Self.string(container, .imageUrl),
