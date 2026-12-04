@@ -3,6 +3,75 @@ import SnapKit
 import UserNotifications
 import Combine
 
+/// 标准登录页在当前宽度下的纵向间距。高度不够时按这个结构往下收。
+private struct LoginWindowFit: Equatable {
+    var fieldsTop: CGFloat
+    var fieldSpacing: CGFloat
+    var submitGap: CGFloat
+    var agreementGap: CGFloat
+    var agreementBottom: CGFloat
+
+    static let design = LoginWindowFit(
+        fieldsTop: 251,
+        fieldSpacing: 20,
+        submitGap: 52,
+        agreementGap: 12,
+        agreementBottom: 12
+    )
+
+    /// 再收就会贴死或盖住标题，停在这里。
+    static let floor = LoginWindowFit(
+        fieldsTop: 188,
+        fieldSpacing: 12,
+        submitGap: 16,
+        agreementGap: 8,
+        agreementBottom: 0
+    )
+
+    /// 微信按钮顶边和「使用账号密码登录」底边之间至少留出的空隙。
+    static let wechatClearance: CGFloat = 8
+
+    func requiredHeight(
+        fieldBlock: CGFloat,
+        submitHeight: CGFloat,
+        modeHeight: CGFloat,
+        wechatHeight: CGFloat,
+        agreementHeight: CGFloat
+    ) -> CGFloat {
+        fieldsTop
+            + fieldBlock
+            + submitGap
+            + submitHeight
+            + modeHeight
+            + Self.wechatClearance
+            + wechatHeight
+            + agreementGap
+            + agreementHeight
+            + agreementBottom
+    }
+
+    func compressed(by deficit: CGFloat, submitFloor: CGFloat) -> LoginWindowFit {
+        var fit = self
+        var left = max(0, deficit)
+        func take(_ keyPath: WritableKeyPath<LoginWindowFit, CGFloat>, downTo floor: CGFloat) {
+            let room = fit[keyPath: keyPath] - floor
+            guard room > 0, left > 0 else { return }
+            let used = min(room, left)
+            fit[keyPath: keyPath] -= used
+            left -= used
+        }
+        take(\.submitGap, downTo: max(Self.floor.submitGap, submitFloor))
+        take(\.fieldSpacing, downTo: Self.floor.fieldSpacing)
+        take(\.agreementGap, downTo: Self.floor.agreementGap)
+        take(\.fieldsTop, downTo: Self.floor.fieldsTop)
+        take(\.agreementBottom, downTo: Self.floor.agreementBottom)
+        if left > 0 {
+            take(\.fieldsTop, downTo: 150)
+        }
+        return fit
+    }
+}
+
 /// 登录模式
 enum LoginMode {
     case sms
@@ -57,11 +126,18 @@ final class LoginViewController: BaseViewController {
     }
     /// 双输入框区域底边到登录主按钮顶边的间距（密码模式内含「忘记密码」行）
     private var loginSubmitGapBelowFields: CGFloat {
-        LoginLayoutMetrics.submitGapBelowFields(compact: usesCompactLoginLayout)
+        usesCompactLoginLayout
+            ? LoginLayoutMetrics.submitGapBelowFields(compact: true)
+            : appliedLoginFit.submitGap
     }
     /// 登录主按钮底边到「使用账号密码登录」顶边的间距（定值，不随底部区域拉伸）
     private let loginModeSwitchGapBelowSubmit: CGFloat = 0
     private var didBuildLoginUI = false
+    private var fieldTopConstraints: [Constraint] = []
+    private var agreementBottomConstraint: Constraint?
+    private var wechatGapConstraint: Constraint?
+    private var appliedLoginFit = LoginWindowFit.design
+    private var isApplyingLoginFit = false
 
     // MARK: - UI
 
@@ -616,19 +692,19 @@ final class LoginViewController: BaseViewController {
             }
         } else {
             smsFieldsContainer.snp.makeConstraints { make in
-                make.top.equalToSuperview().offset(fieldsTopOffset)
+                fieldTopConstraints.append(make.top.equalToSuperview().offset(fieldsTopOffset).constraint)
                 make.leading.trailing.equalToSuperview().inset(horizontalPadding)
             }
             passwordFieldsContainer.snp.makeConstraints { make in
-                make.top.equalToSuperview().offset(fieldsTopOffset)
+                fieldTopConstraints.append(make.top.equalToSuperview().offset(fieldsTopOffset).constraint)
                 make.leading.trailing.equalToSuperview().inset(horizontalPadding)
             }
             forgotFieldsContainer.snp.makeConstraints { make in
-                make.top.equalToSuperview().offset(fieldsTopOffset)
+                fieldTopConstraints.append(make.top.equalToSuperview().offset(fieldsTopOffset).constraint)
                 make.leading.trailing.equalToSuperview().inset(horizontalPadding)
             }
             resetFieldsContainer.snp.makeConstraints { make in
-                make.top.equalToSuperview().offset(fieldsTopOffset)
+                fieldTopConstraints.append(make.top.equalToSuperview().offset(fieldsTopOffset).constraint)
                 make.leading.trailing.equalToSuperview().inset(horizontalPadding)
             }
         }
@@ -649,7 +725,7 @@ final class LoginViewController: BaseViewController {
         view.addSubview(agreementCheckbox)
         agreementCheckbox.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(horizontalPadding)
-            make.bottom.equalTo(view.safeAreaLayoutGuide).offset(-12)
+            agreementBottomConstraint = make.bottom.equalTo(view.safeAreaLayoutGuide).offset(-12).constraint
         }
         wireAgreementCheckboxActions()
 
@@ -666,7 +742,7 @@ final class LoginViewController: BaseViewController {
         view.addSubview(loginFooterStack)
         loginFooterStack.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(horizontalPadding)
-            make.bottom.equalTo(agreementCheckbox.snp.top).offset(-12)
+            wechatGapConstraint = make.bottom.equalTo(agreementCheckbox.snp.top).offset(-12).constraint
         }
         sessionExpiredLabel.snp.makeConstraints { make in
             make.width.equalTo(loginFooterStack.snp.width)
@@ -747,6 +823,60 @@ final class LoginViewController: BaseViewController {
         super.viewDidLayoutSubviews()
         submitGradientLayer.frame = submitButton.bounds
         submitGradientLayer.cornerRadius = submitButton.layer.cornerRadius
+        applyShortWindowFitIfNeeded()
+    }
+
+    /// 按当前宽度算出微信按钮不重叠所需的高度。不够时先收间距，再把手机号标题上移、协议下移。
+    private func applyShortWindowFitIfNeeded() {
+        guard didBuildLoginUI, !usesCompactLoginLayout, !isApplyingLoginFit else { return }
+        guard viewModel.formStep == .login else { return }
+        let bounds = view.bounds
+        guard bounds.width > 1, bounds.height > 1 else { return }
+
+        let width = bounds.width - horizontalPadding * 2
+        let activeField = viewModel.loginMode == .sms ? phoneField : passwordPhoneField
+        let fieldHeight = measuredHeight(activeField, width: width, fallback: 79)
+        let agreementHeight = measuredHeight(agreementCheckbox, width: width, fallback: 56)
+        let wechatHeight = measuredHeight(loginFooterStack, width: width, fallback: 78)
+        let fieldBlock = fieldHeight * 2 + LoginWindowFit.design.fieldSpacing
+        let designNeed = LoginWindowFit.design.requiredHeight(
+            fieldBlock: fieldBlock,
+            submitHeight: LoginLayoutMetrics.submitHeight(compact: false),
+            modeHeight: LoginLayoutMetrics.modeSwitchHeight(compact: false),
+            wechatHeight: wechatHeight,
+            agreementHeight: agreementHeight
+        )
+        let available = bounds.height - view.safeAreaInsets.bottom
+        // 密码模式的「忘记密码」贴在输入区下方 4pt、高 32pt，主按钮间距不能收到这条下面。
+        let submitFloor: CGFloat = viewModel.loginMode == .password ? 44 : LoginWindowFit.floor.submitGap
+        let fit = designNeed > available
+            ? LoginWindowFit.design.compressed(by: designNeed - available, submitFloor: submitFloor)
+            : LoginWindowFit.design
+        guard fit != appliedLoginFit else { return }
+
+        isApplyingLoginFit = true
+        appliedLoginFit = fit
+        fieldTopConstraints.forEach { $0.update(offset: fit.fieldsTop) }
+        agreementBottomConstraint?.update(offset: -fit.agreementBottom)
+        wechatGapConstraint?.update(offset: -fit.agreementGap)
+        smsInnerStack.spacing = fit.fieldSpacing
+        passwordInnerStack.spacing = fit.fieldSpacing
+        updateFormStepUI(animated: false)
+        isApplyingLoginFit = false
+    }
+
+    private func measuredHeight(_ view: UIView, width: CGFloat, fallback: CGFloat) -> CGFloat {
+        if view.bounds.height > 1 { return view.bounds.height }
+        return fittedHeight(view, width: width, fallback: fallback)
+    }
+
+    private func fittedHeight(_ view: UIView, width: CGFloat, fallback: CGFloat) -> CGFloat {
+        let size = view.systemLayoutSizeFitting(
+            CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
+            withHorizontalFittingPriority: .required,
+            verticalFittingPriority: .fittingSizeLevel
+        )
+        return size.height > 1 ? size.height : fallback
     }
 
     /// 登录过期回跳时展示底部提示（路由参数 `expired=1` 或本地标记）
