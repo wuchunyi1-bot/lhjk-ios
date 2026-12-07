@@ -22,6 +22,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         RongCloudManager.shared.onRequiresRelaunch = { message in
             RongCloudRelaunchPresenter.present(message: message)
         }
+        if let response = connectionOptions.notificationResponse {
+            MessageBannerNavigator.shared.handle(response)
+        }
 
         presentSplash()
     }
@@ -54,6 +57,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             RongCloudManager.shared.ensureConnected()
             bootstrapLoggedInSession()
         }
+        MessageBannerNavigator.shared.noteMainInterfaceReady()
     }
 
     private func makeMainRootViewController() -> UIViewController {

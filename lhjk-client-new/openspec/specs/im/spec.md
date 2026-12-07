@@ -679,6 +679,7 @@ App 冷启动 / 登录成功 / 回到前台且未连接
 - **THEN** 按「消息通知设置」里的声音、振动开关提醒；两者默认开启，可单独关闭
 - **AND** 前台且用户正在看该会话时不响、不震、不弹横幅
 - **AND** 其余前台和退后台情况发一条本地通知，系统横幅与离线推送相同。声音开启时通知带默认提示音；只开振动时横幅无声并振动
+- **AND** 本地通知 `userInfo` 写入会话 id、会话类型、消息 id；单聊和系统消息再写入已解析的 `route`。群消息不写业务 route
 - **AND** App 在前台时由 `UNUserNotificationCenterDelegate.willPresent` 展示 `.banner`、`.list`，有提示音时再加 `.sound`
 - **AND** 系统通知未授权时不弹横幅，退回提示音和振动
 - **AND** 自己发出的消息、以及离线补拉的旧消息不提醒；进程被杀掉后的 APNs 不读这两个开关
@@ -726,6 +727,35 @@ App 冷启动 / 登录成功 / 回到前台且未连接
 - `PL/Message/Chat/ViewModels/ChatViewModel.swift` — `isMessagingReadOnly`、`refreshConversationMetadata()`、发送守卫
 - `PL/Message/Chat/Components/ChatExpiredBannerView.swift` — 过期横幅
 - `PL/Message/Chat/ChatViewController.swift` — 条件性嵌入/移除 `ChatInputBar`、过期横幅、群成员入口
+
+### Requirement: 点击消息横幅跳转
+用户点击消息横幅 SHALL 打开对应页面。前台本地通知、进程仍在时退到后台的本地通知、进程被杀掉后的 APNs 走同一套点击处理。未登录 SHALL 只停留在登录页，不打开业务页。
+
+#### Scenario: 冷启动先记住点击
+- **WHEN** 用户从推送冷启动 App
+- **THEN** 从 `UIScene.ConnectionOptions.notificationResponse` 和 `userNotificationCenter(_:didReceive:)` 记下同一次点击，闪屏结束且主界面放上之后只跳一次
+- **AND** 未登录时丢掉这次点击
+
+#### Scenario: 点击群消息横幅
+- **WHEN** 用户已登录，点击的是群消息横幅
+- **THEN** 打开该群聊天页（`/conversations/:id`，id 为群 targetId）
+- **AND** 进程已被杀掉时，先等融云连上（最多约 8 秒）再打开；超时仍打开聊天页
+- **AND** 没有群 id 时打开通知中心，不打开空聊天页
+
+#### Scenario: 点击单聊或系统消息横幅
+- **WHEN** 用户已登录，点击的是单聊或系统消息横幅
+- **THEN** `route` 用通知中心同一套规则打开：`FundeH5:` 走 `FundePageURL.open`；`FundeApp:` / `/path` 仅打开已注册路径
+- **AND** 打开目标页前把该条标为已读（融云 `setMessageReceivedStatus(READ)`；内存里已有这条时同时去掉未读）
+- **AND** 在线横幅的 `route` 来自发横幅时已经解析好的消息体
+- **AND** 离线 APNs 的 `route` 优先取推送里的 `appData` / push extra；没有则等融云连上后按 `rc.id`（messageUId）把消息取回来再解析
+- **AND** 最终没有 `route` 时打开通知中心，MUST NOT 打开空聊天页
+- **AND** `route` 无法识别时不跳转，与通知列表点击一致
+
+**实现位置**：
+- `BLL/Message/IMService.swift` — 本地横幅 `userInfo`、`MessageBannerNavigator`
+- `Other/AppDelegate.swift` — `userNotificationCenter(_:didReceive:)`
+- `Other/SceneDelegate.swift` — 冷启动 `notificationResponse`，主界面就绪后跳转
+- `DAL/IM/RongCloudManager.swift` — `getMessageByUId`
 
 ### Requirement: 获取群成员
 

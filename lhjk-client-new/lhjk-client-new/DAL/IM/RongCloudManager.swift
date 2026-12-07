@@ -108,6 +108,26 @@ final class RongCloudManager {
 
     // MARK: - Public Methods
 
+    /// 用 SDK 的真实连接状态覆盖本地标记。
+    /// `connect` 的成功回调只走一次。被同一 userId 的其他端踢下线后，SDK 状态会变成 6，且不会自动重连。
+    /// 本地如果一直留着 `.connected`，`ensureConnected` 会直接 return，之后 `onReceived` 不会再来。
+    func applySDKConnectionStatus(rawValue: Int) {
+        switch rawValue {
+        case 0: // Connected
+            connectionStatus = .connected
+        case 10: // Connecting
+            connectionStatus = .connecting
+        case 6, 12, 14, 15, 16, 19:
+            // 6 被其他端踢下线，12 已登出，14 连接超时，15 Token 无效，16 连接被断开，19 账号已销户
+            connectionStatus = .disconnected
+            if rawValue == 6 {
+                print("[RongCloud] 同一 userId 的其他端在线，本机已被踢下线。新消息不会进入 onReceived")
+            }
+        default:
+            break
+        }
+    }
+
     /// 登录成功、冷启动已登录、回到前台仍未连接时调用。同一时刻只跑一条链路。
     func ensureConnected() {
         ensureLock.lock()
@@ -441,6 +461,17 @@ final class RongCloudManager {
     func getMessage(messageId: Int) async -> RCMessage? {
         await withCheckedContinuation { continuation in
             client.getMessage(messageId) { message in
+                continuation.resume(returning: message)
+            }
+        }
+    }
+
+    /// 按服务端 messageUId 查单条。本地还没有这条时返回 nil。
+    func getMessageByUId(_ messageUId: String) async -> RCMessage? {
+        let uid = messageUId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !uid.isEmpty else { return nil }
+        return await withCheckedContinuation { continuation in
+            client.getMessageByUId(uid) { message in
                 continuation.resume(returning: message)
             }
         }

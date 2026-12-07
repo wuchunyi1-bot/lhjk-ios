@@ -117,17 +117,25 @@ enum H5Config {
         authenticatedPageURL(path: "medical-reports")
     }
 
-    /// 上传体检报告 H5：`#/medical-reports/upload?token&platform=ios`
-    static var medicalReportsUploadPageURL: URL {
-        authenticatedPageURL(path: "medical-reports/upload")
+    /// 上传体检报告 H5：`#/medical-reports/upload?token&platform=ios`，继续上传时带 `reportId`
+    static func medicalReportsUploadPageURL(reportId: String? = nil) -> URL {
+        var extra: [String: String] = [:]
+        if let reportId = reportId?.trimmingCharacters(in: .whitespacesAndNewlines), !reportId.isEmpty {
+            extra["reportId"] = reportId
+        }
+        return authenticatedPageURL(path: "medical-reports/upload", extraQuery: extra)
     }
 
     /// 体检报告详情 H5：`#/medical-reports/detail?token&platform=ios&reportId=`
-    static func medicalReportsDetailPageURL(reportId: String) -> URL {
+    /// `tab=result` 时附带该参数，供 H5 打开「人工解读」。
+    static func medicalReportsDetailPageURL(reportId: String?, tab: String? = nil) -> URL {
         var extra: [String: String] = [:]
-        let trimmed = reportId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = reportId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !trimmed.isEmpty {
             extra["reportId"] = trimmed
+        }
+        if tab == "result" {
+            extra["tab"] = "result"
         }
         return authenticatedPageURL(path: "medical-reports/detail", extraQuery: extra)
     }

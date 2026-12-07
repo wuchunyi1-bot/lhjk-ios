@@ -275,7 +275,7 @@ App端/
 | 45f | GET | `/v1/medicalReport/getInterpretationEligibility` | `监测/体检报告管理` | `MedicalReportService` | Apifox OAS `getInterpretationEligibility` |
 | 45g | POST | `/v1/medicalReport/applyInterpretation` | `监测/体检报告管理` | `MedicalReportService` | Apifox OAS `applyInterpretation` |
 
-> `#45b`–`#45g` 为原生体检报告。列表不传 `userId`。`applyInterpretation` 的 `reportId` 在 query。解锁使用系统人脸 / 指纹 / 锁屏密码，没有对应后端接口。详见 `openspec/specs/medical-reports/spec.md`。
+> `#45b`–`#45g` 由体检报告 H5 请求。iOS 不预拉列表。列表不传 `userId`。`applyInterpretation` 的 `reportId` 在 query。是否解锁看 `getUserCenterHealthManage` 的 `accountPoint` 是否有文案，有则先系统人脸 / 指纹 / 锁屏密码，通过后再打开 H5。门禁不与 H5 通信，也没有对应后端接口。详见 `openspec/specs/medical-reports/spec.md`。
 
 ### 2.7 App端 / 监测 / 设备绑定（蓝牙流程 BLL 封装）
 

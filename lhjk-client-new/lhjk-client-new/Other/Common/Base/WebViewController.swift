@@ -1,3 +1,4 @@
+import LocalAuthentication
 import UIKit
 import WebKit
 
@@ -11,11 +12,16 @@ private final class EdgeBottomWebView: WKWebView {
 }
 
 /// 通用 WebView 页面 — 加载指定 URL，并注入 FundeBridge / FundeNative
-final class WebViewController: BaseViewController {
+class WebViewController: BaseViewController {
 
     private let urlString: String
     private let pageTitle: String?
     private let enablesWeightBle: Bool
+    /// 打开后盖住网页，直到 `setWebContentCovered(false)`。
+    private let coversWebContent: Bool
+    /// 先不加载网页，等调用 `loadInitialRequest()`。体检报告用来先做门禁。
+    private let defersInitialLoad: Bool
+    private var didStartLoad = false
     /// 健康知识详情。有值时导航栏右侧展示功能按钮（分享 / 复制链接）。
     private let knowledgeShare: KnowledgeShareContext?
     private var isSharingKnowledge = false
@@ -117,16 +123,33 @@ final class WebViewController: BaseViewController {
         return i
     }()
 
+    private let contentCover: UIView = {
+        let view = UIView()
+        view.backgroundColor = .fdBg
+        view.isHidden = true
+        return view
+    }()
+
+    private let contentCoverIndicator: UIActivityIndicatorView = {
+        let indicator = UIActivityIndicatorView(style: .medium)
+        indicator.hidesWhenStopped = true
+        return indicator
+    }()
+
     // MARK: - Init
 
     init(
         urlString: String,
         title: String? = nil,
         enablesWeightBle: Bool = false,
-        knowledgeShare: KnowledgeShareContext? = nil
+        knowledgeShare: KnowledgeShareContext? = nil,
+        coversWebContent: Bool = false,
+        defersInitialLoad: Bool = false
     ) {
         self.urlString = H5Config.normalizedH5URLString(urlString)
         self.pageTitle = title
+        self.coversWebContent = coversWebContent
+        self.defersInitialLoad = defersInitialLoad
         self.knowledgeShare = knowledgeShare
         let impliesWeight = Self.urlImpliesWeightMetric(self.urlString)
         self.enablesWeightBle = enablesWeightBle || impliesWeight
@@ -196,7 +219,10 @@ final class WebViewController: BaseViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        webView.stopLoading()
+        // 授权弹窗也走消失回调。这时停掉加载，体检报告 H5 就无法回传门禁结果。
+        if !(presentedViewController is UIAlertController) {
+            webView.stopLoading()
+        }
         restorePopGestureDelegateIfNeeded()
         let leaving = isMovingFromParent || isBeingDismissed
         let enteringBind = isEnteringScaleBindPage
@@ -211,6 +237,9 @@ final class WebViewController: BaseViewController {
         super.viewDidLayoutSubviews()
         if enablesWeightBle {
             weightBleCoordinator?.bringStatusBarToFront(on: view)
+        }
+        if coversWebContent, !contentCover.isHidden {
+            view.bringSubviewToFront(contentCover)
         }
         guard !didLogInitialLayout else { return }
         didLogInitialLayout = true
@@ -248,11 +277,30 @@ final class WebViewController: BaseViewController {
         indicator.snp.makeConstraints { make in
             make.center.equalToSuperview()
         }
+        if coversWebContent {
+            view.addSubview(contentCover)
+            contentCover.addSubview(contentCoverIndicator)
+            contentCover.snp.makeConstraints { make in
+                make.edges.equalTo(webView)
+            }
+            contentCoverIndicator.snp.makeConstraints { make in
+                make.center.equalToSuperview()
+            }
+            setWebContentCovered(true)
+        }
 
         if enablesWeightBle {
             weightBleCoordinator?.install(in: self)
         }
 
+        if !defersInitialLoad {
+            loadInitialRequest()
+        }
+    }
+
+    /// 延迟加载时，门禁通过或确认没有报告后再调用。
+    func loadInitialRequest() {
+        guard !didStartLoad else { return }
         guard let url = URL(string: urlString) else {
             logNavigationEvent(
                 "invalidURL",
@@ -260,6 +308,7 @@ final class WebViewController: BaseViewController {
             )
             return
         }
+        didStartLoad = true
         logNavigationEvent(
             "loadRequest",
             url: url,
@@ -279,6 +328,26 @@ final class WebViewController: BaseViewController {
             )
         }
         webView.load(request)
+    }
+
+    func setPageIndicatorAnimating(_ animating: Bool) {
+        if animating {
+            indicator.startAnimating()
+        } else {
+            indicator.stopAnimating()
+        }
+    }
+
+    /// 盖住或露出网页。盖住时拦截点击，导航栏返回仍然可用。
+    func setWebContentCovered(_ covered: Bool) {
+        guard coversWebContent else { return }
+        contentCover.isHidden = !covered
+        if covered {
+            view.bringSubviewToFront(contentCover)
+            contentCoverIndicator.startAnimating()
+        } else {
+            contentCoverIndicator.stopAnimating()
+        }
     }
 
     /// H5 部署后 hash 文件名会变；WKWebView 若缓存旧 index.html 会引用已删除的 JS，nginx 回退 HTML 导致白屏。
@@ -978,5 +1047,234 @@ private final class KnowledgeArticleActionSheet: UIViewController {
 
     @objc private func dismissSheet() {
         dismiss(animated: true)
+    }
+}
+
+/// 体检报告本次访问是否已解锁。回到「我的」后失效。授权是否允许记在本机当前账号下。
+@MainActor
+final class MedicalReportAccessSession {
+
+    static let shared = MedicalReportAccessSession()
+
+    private(set) var isUnlocked = false
+    private let defaults = UserDefaults.standard
+
+    private init() {}
+
+    func unlock() {
+        isUnlocked = true
+    }
+
+    func lock() {
+        isUnlocked = false
+    }
+
+    func isAuthorizationGranted() -> Bool {
+        guard let userId = currentUserId else { return false }
+        return defaults.bool(forKey: storageKey(userId))
+    }
+
+    func grantAuthorization() {
+        guard let userId = currentUserId else { return }
+        defaults.set(true, forKey: storageKey(userId))
+    }
+
+    /// 调起系统的人脸、指纹或锁屏密码。取消视为未通过。
+    func evaluateDeviceOwner() async -> MedicalReportLockResult {
+        let context = LAContext()
+        context.localizedCancelTitle = "取消"
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
+            return .unavailable
+        }
+        do {
+            let passed = try await context.evaluatePolicy(
+                .deviceOwnerAuthentication,
+                localizedReason: "打开体检报告前，请使用手机的人脸、指纹或系统密码"
+            )
+            return passed ? .passed : .cancelled
+        } catch let laError as LAError {
+            switch laError.code {
+            case .userCancel, .appCancel, .systemCancel:
+                return .cancelled
+            case .passcodeNotSet, .biometryNotEnrolled, .biometryNotAvailable:
+                return .unavailable
+            default:
+                return .failed
+            }
+        } catch {
+            return .failed
+        }
+    }
+
+    func askAuthorization(from viewController: UIViewController) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let alert = UIAlertController(
+                title: "授权系统密码",
+                message: "查看体检报告需要确认是您本人。「富德健康」想使用手机的人脸、指纹或系统密码。",
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: "不允许", style: .cancel) { _ in
+                continuation.resume(returning: false)
+            })
+            alert.addAction(UIAlertAction(title: "允许", style: .default) { _ in
+                continuation.resume(returning: true)
+            })
+            viewController.present(alert, animated: true)
+        }
+    }
+
+    private var currentUserId: String? {
+        UserManager.shared.resolvedUserId
+    }
+
+    private func storageKey(_ userId: String) -> String {
+        "fd_medical_report_system_auth.\(userId)"
+    }
+}
+
+enum MedicalReportLockResult {
+    case passed
+    case cancelled
+    case unavailable
+    case failed
+}
+
+protocol MedicalReportFlow: AnyObject {}
+
+extension MedicalReportFlow where Self: UIViewController {
+    @MainActor
+    func lockMedicalReportsIfLeavingFlow() {
+        guard isMovingFromParent || isBeingDismissed else { return }
+        let remains = navigationController?.viewControllers.contains { vc in
+            vc !== self && vc is MedicalReportFlow
+        } ?? false
+        if !remains {
+            MedicalReportAccessSession.shared.lock()
+        }
+    }
+}
+
+/// 体检报告 H5。有报告时先完成门禁，通过后再加载网页。不与 H5 交换门禁结果。
+final class MedicalReportWebViewController: WebViewController, MedicalReportFlow {
+
+    private var didPrepare = false
+    private var didLeaveFlow = false
+
+    init(urlString: String, title: String) {
+        super.init(urlString: urlString, title: title, defersInitialLoad: true)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    static func list() -> MedicalReportWebViewController {
+        MedicalReportWebViewController(
+            urlString: H5Config.medicalReportsPageURL.absoluteString,
+            title: "体检报告单"
+        )
+    }
+
+    static func upload(reportId: String?) -> MedicalReportWebViewController {
+        MedicalReportWebViewController(
+            urlString: H5Config.medicalReportsUploadPageURL(reportId: reportId).absoluteString,
+            title: "上传体检报告"
+        )
+    }
+
+    static func detail(reportId: String?, tab: String?) -> MedicalReportWebViewController {
+        MedicalReportWebViewController(
+            urlString: H5Config.medicalReportsDetailPageURL(reportId: reportId, tab: tab).absoluteString,
+            title: "报告详情"
+        )
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !didPrepare else { return }
+        didPrepare = true
+        Task { await self.prepare() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        guard isMovingFromParent || isBeingDismissed else { return }
+        didLeaveFlow = true
+        lockMedicalReportsIfLeavingFlow()
+    }
+
+    private func prepare() async {
+        let session = MedicalReportAccessSession.shared
+        if session.isUnlocked {
+            loadInitialRequest()
+            return
+        }
+        setPageIndicatorAnimating(true)
+        do {
+            let manage = try await UserService.shared.getUserCenterHealthManage()
+            guard !didLeaveFlow else { return }
+            setPageIndicatorAnimating(false)
+            if !manage.hasMedicalReports {
+                session.unlock()
+                loadInitialRequest()
+                return
+            }
+            await runGate()
+        } catch {
+            guard !didLeaveFlow else { return }
+            setPageIndicatorAnimating(false)
+            let retry = UIAlertAction(title: "重试", style: .default) { [weak self] _ in
+                Task { await self?.prepare() }
+            }
+            let back = UIAlertAction(title: "返回", style: .cancel) { [weak self] _ in
+                self?.leave()
+            }
+            showAlert(
+                title: nil,
+                message: error.localizedDescription.isEmpty ? "加载失败，请重试" : error.localizedDescription,
+                actions: [back, retry]
+            )
+        }
+    }
+
+    private func runGate() async {
+        let session = MedicalReportAccessSession.shared
+        if !session.isAuthorizationGranted() {
+            let allowed = await session.askAuthorization(from: self)
+            guard !didLeaveFlow else { return }
+            guard allowed else {
+                leave()
+                return
+            }
+            session.grantAuthorization()
+        }
+        guard !didLeaveFlow else { return }
+        switch await session.evaluateDeviceOwner() {
+        case .passed:
+            guard !didLeaveFlow else { return }
+            session.unlock()
+            loadInitialRequest()
+        case .cancelled:
+            leave()
+        case .unavailable:
+            let action = UIAlertAction(title: "确定", style: .default) { [weak self] _ in
+                self?.leave()
+            }
+            showAlert(title: nil, message: "请先在系统设置中设置锁屏密码", actions: [action])
+        case .failed:
+            showToastAlert("验证失败") { [weak self] in
+                self?.leave()
+            }
+        }
+    }
+
+    private func leave() {
+        didLeaveFlow = true
+        if let navigationController, navigationController.viewControllers.count > 1 {
+            navigationController.popViewController(animated: true)
+        } else {
+            dismiss(animated: true)
+        }
     }
 }

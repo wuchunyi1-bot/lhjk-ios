@@ -156,6 +156,16 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
         }
         completionHandler(options)
     }
+
+    /// 点击横幅：前台/后台本地通知，以及进程被杀掉后的 APNs，都从这里进来。
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        MessageBannerNavigator.shared.handle(response)
+        completionHandler()
+    }
 }
 
 /// 桌面 App 图标角标与 `IMService.totalUnreadCount()` 对齐（与消息 Tab 同源）。

@@ -81,34 +81,30 @@ enum MyRoutes {
         r.register(path: "/me/membership/open") { _ in PlaceholderViewController(title: "开通会员") }
         r.register(path: "/me/family")      { _ in FamilyViewController() }
 
-        // 体检报告单 → 原生列表 / 上传 / 详情
+        // 体检报告单 → H5。列表是否有数据由 H5 回传，原生只做遮罩和门禁。
         r.register(path: "/me/medical-reports") { _ in
-            MedicalReportsViewController()
+            MedicalReportWebViewController.list()
         }
         r.register(path: "/me/medical-reports/upload") { params in
-            MedicalReportUploadViewController(reportId: Self.medicalReportId(from: params))
+            MedicalReportWebViewController.upload(reportId: Self.stringParam(params["reportId"]) ?? Self.stringParam(params["id"]))
         }
         r.register(path: "/me/medical-reports/detail") { params in
-            let reportId = Self.medicalReportId(from: params) ?? 0
-            let tab = params["tab"] as? String
-            return MedicalReportDetailViewController(
-                reportId: reportId,
-                opensInterpretation: tab == "result"
+            MedicalReportWebViewController.detail(
+                reportId: Self.stringParam(params["reportId"]) ?? Self.stringParam(params["id"]),
+                tab: Self.stringParam(params["tab"])
             )
         }
 
         r.register(path: "/medical-reports") { _ in
-            MedicalReportsViewController()
+            MedicalReportWebViewController.list()
         }
         r.register(path: "/medical-reports/upload") { params in
-            MedicalReportUploadViewController(reportId: Self.medicalReportId(from: params))
+            MedicalReportWebViewController.upload(reportId: Self.stringParam(params["reportId"]) ?? Self.stringParam(params["id"]))
         }
         r.register(path: "/medical-reports/detail") { params in
-            let reportId = Self.medicalReportId(from: params) ?? 0
-            let tab = params["tab"] as? String
-            return MedicalReportDetailViewController(
-                reportId: reportId,
-                opensInterpretation: tab == "result"
+            MedicalReportWebViewController.detail(
+                reportId: Self.stringParam(params["reportId"]) ?? Self.stringParam(params["id"]),
+                tab: Self.stringParam(params["tab"])
             )
         }
 
@@ -284,9 +280,4 @@ enum MyRoutes {
         return nil
     }
 
-    private static func medicalReportId(from params: [String: Any]) -> Int64? {
-        let raw = stringParam(params["reportId"]) ?? stringParam(params["id"])
-        guard let raw else { return nil }
-        return Int64(raw)
-    }
 }

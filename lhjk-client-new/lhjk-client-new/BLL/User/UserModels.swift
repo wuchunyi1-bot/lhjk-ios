@@ -585,6 +585,11 @@ struct UserCenterHealthManageVO: Decodable, Equatable {
     /// 体检报告单（Apifox 字段名 `accountPoint`，title「体检报告数量」）
     let accountPoint: String?
 
+    /// 个人中心「体检报告单」有展示文案时，视为已有报告。
+    var hasMedicalReports: Bool {
+        hubDetail(forLabel: "体检报告单") != nil
+    }
+
     func hubDetail(forLabel label: String) -> String? {
         switch label {
         case "健康报告": return Self.displayText(healthReport)

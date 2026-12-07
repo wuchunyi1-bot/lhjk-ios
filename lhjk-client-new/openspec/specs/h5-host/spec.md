@@ -52,6 +52,9 @@ H5 hash 路径由 `H5Config` 拼接；饮食运动根路径为 `exercise-food`�
 | 健康档案 | `#/health/record` | — | `/health/record`、`/me/health-profile` |
 | 健康报告 | `#/health/report` | — | `/health/report`、`/health/assessment/report`、`/me/health-report` |
 | 健康报告详情 | `#/health/report/detail` | `id` 必填（报告 id） | `/health/report/detail`、`/me/health-report/detail` |
+| 体检报告单 | `#/medical-reports` | — | `/me/medical-reports`、`/medical-reports`。有报告时先完成系统解锁，再加载该页 |
+| 体检报告上传 | `#/medical-reports/upload` | `reportId` 可选 | `/me/medical-reports/upload`、`/medical-reports/upload` |
+| 体检报告详情 | `#/medical-reports/detail` | `reportId` 可选；`tab=result` 时打开人工解读 | `/me/medical-reports/detail`、`/medical-reports/detail` |
 | 健康评估 | `#/health-assessment` | — | `/me/health-assessment`、`/health-assessment` |
 | 健康测评 | `#/health-evaluations` | — | `/me/health-evaluations`、`/health-evaluations` |
 | 饮食方案 | `#/diet-plan` | `date` 可选（`yyyy-MM-dd`，默认当天） | `/me/diet-plan`、`/diet-plan` |
@@ -106,7 +109,7 @@ H5 调用：`window.webkit.messageHandlers.FundeBridge.postMessage(payload)`。
 
 `fileName` 缺省「食谱清单.png」，`bizType` 缺省 `dietPoster`。宿主用登录态 `GET /v1/diningScheme/downloadDietPoster` 按二进制取图并写入相册。
 
-H5 详情里的「查看原件」走同一通道。图片仍由 H5 自己预览；`pdf`、`doc`、`docx`、`xls`、`xlsx`、`ppt`、`pptx` 交给宿主。无异步结果回传。原生体检报告不走这条通道，见 `openspec/specs/medical-reports/spec.md`。
+H5 详情里的「查看原件」走同一通道，体检报告 H5 的文档原件也走这里。图片仍由 H5 自己预览；`pdf`、`doc`、`docx`、`xls`、`xlsx`、`ppt`、`pptx` 交给宿主。无异步结果回传。门禁见 `openspec/specs/medical-reports/spec.md`。
 
 ```json
 {
@@ -170,7 +173,7 @@ window.FundeScanCodeCallback({
 
 `result` 为扫码原文，不拼接 token 或其它 query。`scanType` 含 `qrCode` 时只识别二维码。
 
-AI 饮食点「拍照」走同一通道申请相机权限。选图仍由 H5 文件输入完成，App 不回传图片。原生体检报告上传由 App 自己打开相机或相册。
+AI 饮食和体检报告 H5 点「拍照」走同一通道申请相机权限。选图仍由 H5 文件输入完成，App 不回传图片。
 
 ```json
 {
@@ -266,7 +269,7 @@ App 经 `H5Config` 打开 hash H5 时 SHALL 拼接 `platform=ios` 与 `versionCo
 
 ### Requirement: FundeBridge 预览报告原件
 
-H5 页面「查看原件」中的文档 SHALL 经 `FundeBridge` `action=previewDocument` 由宿主下载并预览。图片预览不走该动作。投递成功后无异步回传。原生体检报告详情自行预览原件。
+H5 页面「查看原件」中的文档 SHALL 经 `FundeBridge` `action=previewDocument` 由宿主下载并预览。图片预览不走该动作。投递成功后无异步回传。体检报告 H5 的文档原件走该动作。
 
 #### Scenario: 打开文档
 
@@ -330,7 +333,7 @@ H5 `action=getLocation` SHALL 由宿主取一次当前位置，并固定调用 `
 
 ### Requirement: FundeBridge 相机权限
 
-AI 饮食 H5 点「拍照」时，SHALL 经 `FundeBridge` `action=requestCameraPermission` 由宿主处理相机权限。选图仍由 H5 文件输入完成，宿主不回传图片。原生体检报告上传不走该动作。
+AI 饮食和体检报告 H5 点「拍照」时，SHALL 经 `FundeBridge` `action=requestCameraPermission` 由宿主处理相机权限。选图仍由 H5 文件输入完成，宿主不回传图片。
 
 #### Scenario: 回传授权结果
 

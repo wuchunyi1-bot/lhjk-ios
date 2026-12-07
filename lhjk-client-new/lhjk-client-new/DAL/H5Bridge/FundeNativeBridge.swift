@@ -127,7 +127,7 @@ final class FundeNativeBridge: NSObject {
         }
     }
 
-    /// 体检报告 / AI 饮食点「拍照」前申请相机权限。选图仍由 H5 的文件输入完成。
+    /// 体检报告 H5、AI 饮食点「拍照」前申请相机权限。选图仍由 H5 的文件输入完成。
     private func handleRequestCameraPermission(body: [String: Any]) {
         let requestId = Self.stringValue(body["requestId"]) ?? ""
         guard !requestId.isEmpty else {
@@ -253,7 +253,7 @@ final class FundeNativeBridge: NSObject {
         }
     }
 
-    /// 体检报告「查看原件」。无异步回传，失败只在宿主提示。
+    /// 体检报告 H5「查看原件」。无异步回传，失败只在宿主提示。
     private func handlePreviewDocument(body: [String: Any], params: [String: Any]) {
         let fileURLString = Self.stringValue(body["fileUrl"])
             ?? Self.stringValue(params["fileUrl"])

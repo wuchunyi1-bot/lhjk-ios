@@ -128,12 +128,16 @@ final class IMService {
             return
         }
 
-        let shouldUpdateUnread = withState {
-            !conversations.isEmpty && conversations.contains(where: { $0.id == convId })
+        let known = withState {
+            conversations.contains(where: { $0.id == convId })
         }
-        guard shouldUpdateUnread else { return }
         Task {
-            _ = await updateConversation(id: convId)
+            if known {
+                _ = await updateConversation(id: convId)
+            } else {
+                print("[IMService] real-time message conv=\(convId) not in cache, reload conversations")
+                _ = await loadConversations()
+            }
         }
     }
 
@@ -208,6 +212,7 @@ final class IMService {
             if let conversationId = msg.conversationId, !conversationId.isEmpty {
                 content.threadIdentifier = conversationId
             }
+            content.userInfo = self.bannerUserInfo(for: msg)
             let request = UNNotificationRequest(
                 identifier: "im-alert-\(msg.id)",
                 content: content,
@@ -218,6 +223,31 @@ final class IMService {
                 AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
             }
         }
+    }
+
+    /// 本地横幅点击用。群消息只带会话；单聊/系统消息再带上已经解析出的 route。
+    private func bannerUserInfo(for msg: ChatMessage) -> [String: Any] {
+        var info: [String: Any] = [
+            MessageBannerUserInfo.source: MessageBannerUserInfo.localSource,
+            MessageBannerUserInfo.conversationType: NSNumber(value: msg.conversationTypeRaw)
+        ]
+        if let conversationId = msg.conversationId, !conversationId.isEmpty {
+            info[MessageBannerUserInfo.conversationId] = conversationId
+        }
+        if msg.messageId > 0 {
+            info[MessageBannerUserInfo.messageId] = NSNumber(value: msg.messageId)
+        }
+        let id = msg.id.trimmingCharacters(in: .whitespacesAndNewlines)
+        if msg.messageId <= 0, !id.isEmpty, !id.hasPrefix("local-"), !id.hasPrefix("rm-") {
+            info[MessageBannerUserInfo.messageUid] = id
+        }
+        if msg.isNotificationConversation,
+           let route = NotificationMessageMapper.payload(from: msg)?.route?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           !route.isEmpty {
+            info[MessageBannerUserInfo.route] = route
+        }
+        return info
     }
 
     private func publishNotificationsDidChange() {
@@ -623,6 +653,23 @@ final class IMService {
         notifyUnreadCountChanged()
     }
 
+    /// 横幅打开了某条通知的目标页。内存里有这条就去掉未读，并写回融云已读。
+    func markBannerMessageRead(messageId: Int) {
+        guard messageId > 0 else { return }
+        let changed: Bool = withState {
+            var didChange = false
+            for index in notifications.indices where notifications[index].rongMessageId == messageId && notifications[index].unread {
+                notifications[index].unread = false
+                didChange = true
+            }
+            return didChange
+        }
+        RongCloudManager.shared.markMessageRead(messageId: messageId)
+        if changed {
+            notifyUnreadCountChanged()
+        }
+    }
+
     private static func isMessageUnread(_ rc: RCMessage) -> Bool {
         guard rc.messageDirection == .MessageDirection_RECEIVE else { return false }
         return (rc.receivedStatus.rawValue & RCReceivedStatus.ReceivedStatus_READ.rawValue) == 0
@@ -923,5 +970,280 @@ final class IMService {
             name: name,
             portrait: user?.imageUrl ?? ""
         )
+    }
+}
+
+// MARK: - 消息横幅点击
+
+enum MessageBannerUserInfo {
+    static let source = "fd_banner_source"
+    static let localSource = "local"
+    static let conversationId = "fd_conversation_id"
+    static let conversationType = "fd_conversation_type"
+    static let messageId = "fd_message_id"
+    static let messageUid = "fd_message_uid"
+    static let route = "fd_route"
+}
+
+/// 点击系统横幅后打开对应页面。在线和离线走同一个入口。
+final class MessageBannerNavigator {
+
+    static let shared = MessageBannerNavigator()
+
+    private let lock = NSLock()
+    private var mainReady = false
+    private var pending: BannerTap?
+    private var handledIds = Set<String>()
+    private var seenIds = Set<String>()
+
+    private init() {}
+
+    func handle(_ response: UNNotificationResponse) {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
+        let identifier = response.notification.request.identifier
+        let userInfo = response.notification.request.content.userInfo
+
+        lock.lock()
+        let duplicate = seenIds.contains(identifier)
+        if !duplicate {
+            seenIds.insert(identifier)
+        }
+        lock.unlock()
+        guard !duplicate else { return }
+
+        RCCoreClient.shared().recordLocalNotificationResponseEvent(userInfo)
+        guard let tap = BannerTap.make(identifier: identifier, userInfo: userInfo) else { return }
+
+        lock.lock()
+        if handledIds.contains(identifier) || pending?.identifier == identifier {
+            lock.unlock()
+            return
+        }
+        if mainReady {
+            handledIds.insert(identifier)
+            lock.unlock()
+            open(tap)
+        } else {
+            pending = tap
+            lock.unlock()
+        }
+    }
+
+    /// 闪屏结束、主界面已经放上之后再跳。未登录只把这次点击丢掉。
+    func noteMainInterfaceReady() {
+        lock.lock()
+        mainReady = true
+        let tap = pending
+        pending = nil
+        if let tap {
+            handledIds.insert(tap.identifier)
+        }
+        lock.unlock()
+        if let tap {
+            // 等主界面的交叉溶解结束，再 push，避免和换 root 抢动画。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.open(tap)
+            }
+        }
+    }
+
+    private func open(_ tap: BannerTap) {
+        Task { await self.perform(tap) }
+    }
+
+    private func perform(_ tap: BannerTap) async {
+        guard UserDefaults.standard.string(forKey: "auth_access_token") != nil else { return }
+
+        if tap.isGroup {
+            if tap.isRemote {
+                _ = await waitUntilConnected()
+            }
+            let conversationId = tap.conversationId
+            guard !conversationId.isEmpty else {
+                await showNotificationCenter()
+                return
+            }
+            await MainActor.run {
+                Router.shared.push("/conversations/:id", params: ["id": conversationId])
+            }
+            return
+        }
+
+        var route = tap.route
+        var messageId = tap.messageId
+        if route.isEmpty, !tap.messageUid.isEmpty {
+            _ = await waitUntilConnected()
+            if let message = await loadMessage(uid: tap.messageUid) {
+                if messageId <= 0 {
+                    messageId = message.messageId
+                }
+                route = NotificationMessageMapper.payload(from: message)?.route ?? ""
+            }
+        }
+
+        let routeToOpen = route.trimmingCharacters(in: .whitespacesAndNewlines)
+        await MainActor.run {
+            if routeToOpen.isEmpty {
+                Router.shared.push("/notifications")
+                return
+            }
+            if messageId > 0 {
+                IMService.shared.markBannerMessageRead(messageId: messageId)
+            } else if !tap.messageUid.isEmpty {
+                self.markReadWhenStored(uid: tap.messageUid)
+            }
+            NotificationMessageMapper.openRoute(routeToOpen, from: nil)
+        }
+    }
+
+    private func showNotificationCenter() async {
+        await MainActor.run {
+            Router.shared.push("/notifications")
+        }
+    }
+
+    /// 离线推送当时消息还没入库。连上并取到本地 id 后再标已读。
+    private func markReadWhenStored(uid: String) {
+        Task {
+            _ = await waitUntilConnected()
+            guard RongCloudManager.shared.isInitialized,
+                  let message = await RongCloudManager.shared.getMessageByUId(uid),
+                  message.messageId > 0 else { return }
+            await MainActor.run {
+                IMService.shared.markBannerMessageRead(messageId: message.messageId)
+            }
+        }
+    }
+
+    private func waitUntilConnected(timeout: TimeInterval = 8) async -> Bool {
+        if RongCloudManager.shared.connectionStatus == .connected { return true }
+        RongCloudManager.shared.ensureConnected()
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if RongCloudManager.shared.connectionStatus == .connected { return true }
+            if RongCloudManager.shared.connectionStatus == .tokenIncorrect { return false }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
+        return RongCloudManager.shared.connectionStatus == .connected
+    }
+
+    private func loadMessage(uid: String) async -> RCMessage? {
+        guard RongCloudManager.shared.isInitialized else { return nil }
+        for attempt in 0..<8 {
+            if let message = await RongCloudManager.shared.getMessageByUId(uid) {
+                return message
+            }
+            if attempt == 7 { break }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+        return nil
+    }
+}
+
+private struct BannerTap {
+    let identifier: String
+    let isRemote: Bool
+    let isGroup: Bool
+    let conversationId: String
+    let messageId: Int
+    let messageUid: String
+    let route: String
+
+    static func make(identifier: String, userInfo: [AnyHashable: Any]) -> BannerTap? {
+        if (userInfo[MessageBannerUserInfo.source] as? String) == MessageBannerUserInfo.localSource {
+            let typeRaw = intValue(userInfo[MessageBannerUserInfo.conversationType])
+            let type = RCConversationType(rawValue: UInt(typeRaw)) ?? .ConversationType_PRIVATE
+            let isGroup = type == .ConversationType_GROUP
+            return BannerTap(
+                identifier: identifier,
+                isRemote: false,
+                isGroup: isGroup,
+                conversationId: string(userInfo[MessageBannerUserInfo.conversationId]),
+                messageId: intValue(userInfo[MessageBannerUserInfo.messageId]),
+                messageUid: string(userInfo[MessageBannerUserInfo.messageUid]),
+                route: isGroup ? "" : string(userInfo[MessageBannerUserInfo.route])
+            )
+        }
+
+        guard let rc = dictionary(userInfo["rc"]) else { return nil }
+        let cType = string(rc["cType"]).uppercased()
+        let isGroup = cType == "GRP"
+        let conversationId = isGroup ? string(rc["tId"]) : string(rc["fId"])
+        return BannerTap(
+            identifier: identifier,
+            isRemote: true,
+            isGroup: isGroup,
+            conversationId: conversationId,
+            messageId: 0,
+            messageUid: string(rc["id"]),
+            route: isGroup ? "" : pushRoute(userInfo)
+        )
+    }
+
+    private static func pushRoute(_ userInfo: [AnyHashable: Any]) -> String {
+        if let appData = userInfo["appData"] as? String, let route = route(from: appData) {
+            return route
+        }
+        guard RongCloudManager.shared.isInitialized,
+              let extra = RCCoreClient.shared().getPushExtra(fromRemoteNotification: userInfo) else {
+            return ""
+        }
+        for key in ["route", "url", "urlKey", "pageUrl"] {
+            if let route = route(from: string(extra[key])) {
+                return route
+            }
+        }
+        if let nested = extra["appData"] as? String, let route = route(from: nested) {
+            return route
+        }
+        return ""
+    }
+
+    private static func route(from raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed.hasPrefix(FundePageURL.h5Prefix)
+            || trimmed.hasPrefix(FundePageURL.appPrefix)
+            || trimmed.hasPrefix("/") {
+            return trimmed
+        }
+        guard let data = trimmed.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) else {
+            return nil
+        }
+        let source = dictionary(object) ?? [:]
+        for key in ["route", "url", "urlKey", "pageUrl"] {
+            let value = string(source[key])
+            if !value.isEmpty { return value }
+        }
+        return nil
+    }
+
+    private static func dictionary(_ value: Any?) -> [String: Any]? {
+        if let dict = value as? [String: Any] { return dict }
+        guard let dict = value as? [AnyHashable: Any] else { return nil }
+        var mapped: [String: Any] = [:]
+        for (key, item) in dict {
+            guard let key = key as? String else { continue }
+            mapped[key] = item
+        }
+        return mapped
+    }
+
+    private static func string(_ value: Any?) -> String {
+        if let text = value as? String {
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let number = value as? NSNumber {
+            return number.stringValue
+        }
+        return ""
+    }
+
+    private static func intValue(_ value: Any?) -> Int {
+        if let number = value as? NSNumber { return number.intValue }
+        if let number = value as? Int { return number }
+        if let text = value as? String { return Int(text) ?? 0 }
+        return 0
     }
 }

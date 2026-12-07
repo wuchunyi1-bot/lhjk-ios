@@ -4,9 +4,9 @@ import RongIMLibCore
 
 // MARK: - 融云消息接收代理 (DAL)
 
-/// 实现融云 RCIMClientReceiveMessageDelegate 协议
-/// 负责接收融云 SDK 的消息回调，解析后分发给 BLL 层
-final class RongCloudMessageDelegate: NSObject {
+/// 实现融云消息与连接状态回调。
+/// 可选协议方法必须写在类本体上。写在 extension 里时，Objective-C 运行时看不到，SDK 不会回调。
+final class RongCloudMessageDelegate: NSObject, RCIMClientReceiveMessageDelegate, RCConnectionStatusChangeDelegate {
 
     // MARK: - Singleton
 
@@ -19,18 +19,20 @@ final class RongCloudMessageDelegate: NSObject {
 
     // MARK: - Setup
 
-    /// 注册为融云消息接收代理
+    /// 同一 userId 被其他端踢下线后，前台重新 connect 的最短间隔。
+    private var lastKickReconnectAt: TimeInterval = 0
+
+    /// 注册为融云消息接收代理，并监听连接状态。
+    /// 连接成功回调只会来一次。之后被其他端踢下线时，SDK 不会自动重连，必须靠这里把本地状态改回去。
     func register() {
-        RCCoreClient.shared().addReceiveMessageDelegate(self)
-        print("[RongCloud] Message delegate registered")
+        let client = RCCoreClient.shared()
+        client.addReceiveMessageDelegate(self)
+        client.addConnectionStatusChangeDelegate(self)
+        let status: RongIMLibCore.RCConnectionStatus = client.getConnectionStatus()
+        print("[RongCloud] Message delegate registered, sdkStatus=\(status.rawValue) \(Self.statusName(status))")
     }
-}
 
-// MARK: - RCIMClientReceiveMessageDelegate
-
-extension RongCloudMessageDelegate: RCIMClientReceiveMessageDelegate {
-
-    /// 收到消息回调
+    /// 收到消息回调（在线与离线消息都走这里）
     func onReceived(_ message: RCMessage, left: Int32, object: Any?) {
         let objectName = message.objectName ?? "?"
         let uid = message.messageUId ?? "nil"
@@ -42,6 +44,41 @@ extension RongCloudMessageDelegate: RCIMClientReceiveMessageDelegate {
         )
         onMessageReceived?(message)
         print("[RongCloud] ← message received, type=\(objectName) left=\(left)")
+    }
+
+    func onOfflineMessageSyncCompleted() {
+        print("[RongCloud] onOfflineMessageSyncCompleted")
+    }
+
+    func onConnectionStatusChanged(_ status: RongIMLibCore.RCConnectionStatus) {
+        print("[RongCloud] SDK connection status=\(status.rawValue) \(Self.statusName(status))")
+        RongCloudManager.shared.applySDKConnectionStatus(rawValue: status.rawValue)
+        guard status == .ConnectionStatus_KICKED_OFFLINE_BY_OTHER_CLIENT else { return }
+        let now = Date().timeIntervalSince1970
+        guard now - lastKickReconnectAt > 5 else { return }
+        guard UIApplication.shared.applicationState == .active else { return }
+        lastKickReconnectAt = now
+        print("[RongCloud] 本机在前台，重新 connect，把连接从其他端拿回来")
+        RongCloudManager.shared.ensureConnected()
+    }
+
+    private static func statusName(_ status: RongIMLibCore.RCConnectionStatus) -> String {
+        switch status {
+        case .ConnectionStatus_UNKNOWN: return "UNKNOWN"
+        case .ConnectionStatus_Connected: return "Connected"
+        case .ConnectionStatus_NETWORK_UNAVAILABLE: return "NETWORK_UNAVAILABLE"
+        case .ConnectionStatus_KICKED_OFFLINE_BY_OTHER_CLIENT: return "KICKED_OFFLINE_BY_OTHER_CLIENT"
+        case .ConnectionStatus_Connecting: return "Connecting"
+        case .ConnectionStatus_Unconnected: return "Unconnected"
+        case .ConnectionStatus_SignOut: return "SignOut"
+        case .ConnectionStatus_Suspend: return "Suspend"
+        case .ConnectionStatus_Timeout: return "Timeout"
+        case .ConnectionStatus_TOKEN_INCORRECT: return "TOKEN_INCORRECT"
+        case .ConnectionStatus_DISCONN_EXCEPTION: return "DISCONN_EXCEPTION"
+        case .ConnectionStatus_PROXY_UNAVAILABLE: return "PROXY_UNAVAILABLE"
+        case .ConnectionStatus_USER_ABANDON: return "USER_ABANDON"
+        default: return "raw=\(status.rawValue)"
+        }
     }
 }
 
