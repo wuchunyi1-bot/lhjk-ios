@@ -32,4 +32,4 @@ WechatPayChannel → WeChatSDKManager.pay
 - 权益卡赠送：`giftBenefit` 成功后立即 `WeChatSDKManager.shareMiniProgram`，同时返回权益卡列表并定位「转赠记录」（见 `openspec/specs/vouchers/`）
 - 我的活动「立即领取」：`WeChatSDKManager.launchMiniProgram`，path 为 `WeChatConfig.memberActivityDetailPath(activityId:)`（`pkg-mine/activities/detail?id=`），版本与健康知识分享相同。未安装微信时 Toast，不打开页面（见 `openspec/specs/my-activities/`）
 - 微信账号绑定与解绑：安全中心与微信授权页调用 `WeChatSDKManager.sendAuth`、`GET /v1/users/getWechatBindStatus`、`POST /v1/users/bindWechat`、`POST /v1/users/unbindWechat`
-- 登录换票：`LoginService` 后续接 `sendAuth` 返回的 `code`
+- 登录换票：`LoginService` 接 `sendAuth` 返回的 `code`。登录页仅在 `WXApi.isWXAppInstalled()` 为真时展示「微信登录」；未安装不占位。回到前台后按安装状态重新显示或收起
