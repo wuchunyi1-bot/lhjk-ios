@@ -137,6 +137,8 @@ final class LoginViewController: BaseViewController {
     private var agreementBottomConstraint: Constraint?
     private var wechatGapConstraint: Constraint?
     private var appliedLoginFit = LoginWindowFit.design
+    /// 微信按钮显隐变化后，下一帧按新高度重算间距。
+    private var forceLoginFit = false
     private var isApplyingLoginFit = false
 
     // MARK: - UI
@@ -358,6 +360,7 @@ final class LoginViewController: BaseViewController {
         stack.axis = .vertical
         stack.alignment = .center
         stack.spacing = 8
+        stack.isHidden = true
         return stack
     }()
 
@@ -410,12 +413,19 @@ final class LoginViewController: BaseViewController {
                                                name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)),
                                                name: UIResponder.keyboardWillHideNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshWeChatLoginButton),
+                                               name: UIApplication.willEnterForegroundNotification, object: nil)
 
         // 协议勾选在登录页完成，启动后不再弹出「隐私保护提示」
         viewModel.checkPrivacyConsent()
     }
 
     deinit { NotificationCenter.default.removeObserver(self) }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refreshWeChatLoginButton()
+    }
 
     // MARK: - ViewModel Binding
 
@@ -852,7 +862,11 @@ final class LoginViewController: BaseViewController {
         let fit = designNeed > available
             ? LoginWindowFit.design.compressed(by: designNeed - available, submitFloor: submitFloor)
             : LoginWindowFit.design
-        guard fit != appliedLoginFit else { return }
+        if forceLoginFit {
+            forceLoginFit = false
+        } else if fit == appliedLoginFit {
+            return
+        }
 
         isApplyingLoginFit = true
         appliedLoginFit = fit
@@ -1081,7 +1095,7 @@ final class LoginViewController: BaseViewController {
                 isSMS ? "使用账号密码登录" : "返回验证码登录",
                 for: .normal
             )
-            wechatStack.isHidden = false
+            updateWeChatLoginVisibility()
         case .forgot:
             submitButton.setTitle("下一步", for: .normal)
             wechatStack.isHidden = true
@@ -1089,6 +1103,21 @@ final class LoginViewController: BaseViewController {
             submitButton.setTitle("确认重置", for: .normal)
             wechatStack.isHidden = true
         }
+    }
+
+    /// 已安装微信才展示登录入口。未安装时不占位，避免审核设备被引导去装微信。
+    private func updateWeChatLoginVisibility() {
+        let show = viewModel.formStep == .login && WeChatSDKManager.shared.isWeChatInstalled
+        guard wechatStack.isHidden == show else { return }
+        wechatStack.isHidden = !show
+        guard didBuildLoginUI else { return }
+        forceLoginFit = true
+        view.setNeedsLayout()
+    }
+
+    @objc private func refreshWeChatLoginButton() {
+        guard didBuildLoginUI else { return }
+        updateWeChatLoginVisibility()
     }
 
     @objc private func toggleMode() {

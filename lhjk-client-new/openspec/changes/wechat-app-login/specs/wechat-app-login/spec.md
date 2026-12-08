@@ -1,5 +1,19 @@
 ## ADDED Requirements
 
+### Requirement: 未安装微信不展示登录入口
+
+登录页 SHALL 仅在本机已安装微信时展示「微信登录」按钮和文案。未安装时该入口不占位。用户从后台回到登录页后，按当前安装状态重新显示或收起。忘记密码、重置密码步骤不展示该入口。
+
+#### Scenario: 未安装微信
+
+- **WHEN** 登录表单展示且 `WXApi.isWXAppInstalled()` 为假
+- **THEN** 不展示微信登录按钮，手机号验证码和密码登录仍可用
+
+#### Scenario: 已安装微信
+
+- **WHEN** 登录表单展示且本机已安装微信
+- **THEN** 展示微信登录按钮，点击后走 `WE_CHAT_APP_LOGIN`
+
 ### Requirement: 微信授权登录走 WE_CHAT_APP_LOGIN
 
 系统 SHALL 使用微信 OpenSDK 取得临时 `code` 后，以表单编码调用 `POST /auth/oauth2/token`，参数包含 `client_id`、`client_secret`、`grant_type=WE_CHAT_APP_LOGIN`、`code`。App MUST NOT 使用 `appSecret` 自行换 openid。成功（业务码 `200`/`0`）后 MUST 持久化 access/refresh token，并进入与短信/密码登录相同的登录成功编排（含默认档案 `archiveComplete` 门禁）。MUST NOT 依赖响应中的 `userInfo`。
