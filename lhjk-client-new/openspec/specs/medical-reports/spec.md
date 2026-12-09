@@ -12,7 +12,7 @@ H5 地址由 `H5Config` 拼接 `token`、`platform=ios`、`senior`、`versionCod
 
 ## 门禁
 
-进入列表、上传或详情时，先请求 `GET /v1/users/getUserCenterHealthManage`。用返回的 `accountPoint`（体检报告数量文案）判断有没有报告。文案非空视为有报告，空视为没有。这次判断不请求报告列表，也不与 H5 通信。网页在结论出来之前不加载。
+进入列表、上传或详情时，先请求 `GET /v1/users/getUserCenterHealthManage`。用返回的 `accountPoint`（体检报告数量文案）判断有没有报告。文案为空，或开头数量是 `0`（如 `0`、`0份`、`0 份已上传`），视为没有报告。`1 份已上传`、`2` 视为有报告。不以数字开头的文案（如「暂无」）仍视为有报告。这次判断不请求报告列表，也不与 H5 通信。网页在结论出来之前不加载。
 
 详情和上传从外面直接打开时也按同一份文案判断，不因为地址上有 `reportId` 就直接当有报告。
 
@@ -26,29 +26,29 @@ H5 地址由 `H5Config` 拼接 `token`、`platform=ios`、`senior`、`versionCod
 
 ### Requirement: 没有报告时不解锁
 
-#### Scenario: 文案为空
+#### Scenario: 文案为空或数量为 0
 
-- **WHEN** `accountPoint` 为空
+- **WHEN** `accountPoint` 为空，或开头数量是 `0`（含 `0 份已上传`）
 - **THEN** 不弹授权，也不调系统解锁
 - **AND** 记本次流程已解锁，然后加载 H5
 - **AND** 这次停留里可以上传；回到「我的」之后，如果已经有报告，再次进入才需要解锁
 
 ### Requirement: 有报告时先授权，再每次从「我的」进入都解锁
 
-授权按当前登录用户记在本机。允许之后不再弹出授权。本次解锁只在报告流程内有效，回到「我的」即失效。人脸、指纹和锁屏密码使用系统 `LAContext.evaluatePolicy(.deviceOwnerAuthentication)`。App 不绘制人脸按钮、指纹按钮或 6 位密码盘，也不把验证结果上传。
+授权按当前登录用户记在本机。允许之后不再弹出授权。本次解锁只在报告流程内有效，回到「我的」即失效。人脸、指纹和锁屏密码使用系统 `LAContext.evaluatePolicy(.deviceOwnerAuthentication)`。手机没有人脸、指纹，也没有锁屏密码时，系统无法核验本人，直接打开，不弹授权，也不提示去系统设置。App 不绘制人脸按钮、指纹按钮或 6 位密码盘，也不把验证结果上传。
 
 `Info.plist` 需要 `NSFaceIDUsageDescription`（建议文案：用于验证您的身份后查看体检报告）。没有这项时，面容验证无法调起。
 
 #### Scenario: 首次有报告
 
-- **WHEN** `accountPoint` 非空，且当前账号还没有允许过
+- **WHEN** `accountPoint` 表示已有报告，且当前账号还没有允许过
 - **THEN** 先弹出「授权系统密码」，此时不加载 H5
 - **AND** 不允许则回到「我的」，不记授权
 - **AND** 允许后记在本机，并立刻调系统解锁
 
 #### Scenario: 已经允许过
 
-- **WHEN** 再次从「我的」进入，`accountPoint` 仍非空，且本次流程尚未解锁
+- **WHEN** 再次从「我的」进入，`accountPoint` 仍表示已有报告，且本次流程尚未解锁
 - **THEN** 不再弹授权，直接调系统解锁，此时不加载 H5
 
 #### Scenario: 解锁结果
@@ -58,8 +58,9 @@ H5 地址由 `H5Config` 拼接 `token`、`platform=ios`、`senior`、`versionCod
 - **AND** 随后在这个 WebView 里进入详情、上传，不再验证
 - **WHEN** 用户取消或验证失败
 - **THEN** 不加载 H5，关闭页面回到「我的」
-- **WHEN** 手机没有锁屏密码
-- **THEN** 提示先在系统设置中设置锁屏密码，确认后关闭页面回到「我的」
+- **WHEN** 手机没有设置人脸、指纹或锁屏密码（`canEvaluatePolicy(.deviceOwnerAuthentication)` 为否，或验证结果为不可用）
+- **THEN** 不弹授权，不调系统解锁，也不提示去系统设置
+- **AND** 记本次流程已解锁，然后加载 H5
 
 #### Scenario: 这次流程里已经解锁
 

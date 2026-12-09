@@ -62,7 +62,7 @@
 
 1. 用任务 `type` 在字典 `monitorType` 中找 `value`，取 `name`
 2. **按 name 关键字** 映射 App 路由（编号会变：线上 `11` 是「营养补充剂」，不是 CMS 体征卡 `cardType=11` 用药）
-3. 字典未同步时，再按历史编号 `2…7` 兜底
+3. 字典未同步时，再按历史编号 `2…7` 与 `9` 兜底（`9` 饮食 → `/health/metrics/exercise/home`）
 
 | 字典 name 含 | actionRoute |
 |--------------|-------------|

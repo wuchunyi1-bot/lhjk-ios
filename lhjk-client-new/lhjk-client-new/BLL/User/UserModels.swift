@@ -585,9 +585,21 @@ struct UserCenterHealthManageVO: Decodable, Equatable {
     /// 体检报告单（Apifox 字段名 `accountPoint`，title「体检报告数量」）
     let accountPoint: String?
 
-    /// 个人中心「体检报告单」有展示文案时，视为已有报告。
+    /// 空白，或文案开头的数量是 0，视为没有报告。接口实际返回 `0 份已上传`。
+    /// `1 份已上传`、`2` 仍视为有报告；不以数字开头的文案（如「暂无」）也视为有报告。
     var hasMedicalReports: Bool {
-        hubDetail(forLabel: "体检报告单") != nil
+        Self.medicalReportCountExists(accountPoint)
+    }
+
+    static func medicalReportCountExists(_ raw: String?) -> Bool {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else { return false }
+        let digits = trimmed.prefix(while: \.isNumber)
+        guard !digits.isEmpty, let count = Int(digits) else { return true }
+        let rest = trimmed.dropFirst(digits.count)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard rest.isEmpty || rest.hasPrefix("份") else { return true }
+        return count > 0
     }
 
     func hubDetail(forLabel label: String) -> String? {

@@ -15,7 +15,7 @@ final class HomeShelfBar: UIView {
         super.init(frame: frame)
         backgroundColor = .fdPrimary
         indicator.backgroundColor = .white
-        indicator.layer.cornerRadius = 1
+        indicator.layer.cornerRadius = 2
 
         tabRow.axis = .horizontal
         tabRow.alignment = .fill
@@ -62,23 +62,33 @@ final class HomeShelfBar: UIView {
         return rect
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        placeIndicator()
+    }
+
     func setSelected(_ shelf: HomeShelf) {
         selectedShelf = shelf
         applyTabFonts()
-        guard let button = buttons[shelf] else { return }
-        indicator.snp.remakeConstraints { make in
-            make.bottom.equalToSuperview()
-            make.width.equalTo(24)
-            make.height.equalTo(2)
-            make.centerX.equalTo(button)
-        }
+        setNeedsLayout()
     }
 
-    /// 未选中 15pt；选中大一号，走字号表下一档 18pt（长辈模式 22pt，仍大于未选中的 19pt）。
+    /// 横线跟在选中文字下面，不贴页签底边。18×4，与文字间距 1pt。
+    private func placeIndicator() {
+        guard let button = buttons[selectedShelf] else { return }
+        button.layoutIfNeeded()
+        guard let title = button.titleLabel, title.bounds.width > 1 else { return }
+        let titleFrame = title.convert(title.bounds, to: self)
+        let size = CGSize(width: 18, height: 4)
+        indicator.bounds.size = size
+        indicator.center = CGPoint(x: titleFrame.midX, y: titleFrame.maxY + 1 + size.height / 2)
+    }
+
+    /// 选中与未选中都是 16pt，只改字重。
     private func applyTabFonts() {
         for (item, button) in buttons {
             let selected = item == selectedShelf
-            button.setTitleColor(selected ? .white : UIColor.white.withAlphaComponent(0.72), for: .normal)
+            button.setTitleColor(selected ? .white : UIColor.white.withAlphaComponent(0.6), for: .normal)
             button.usesSelectedStyle = selected
         }
     }
@@ -105,14 +115,13 @@ private final class ShelfTabButton: UIButton {
 
     private func applyShelfFont() {
         let font: UIFont = usesSelectedStyle
-            ? .fdFont(ofSize: 18, weight: .bold)
-            : .fdFont(ofSize: 15, weight: .semibold)
+            ? .fdFont(ofSize: 16, weight: .medium)
+            : .fdFont(ofSize: 16, weight: .regular)
         guard let current = titleLabel?.font else {
             titleLabel?.font = font
             return
         }
-        if abs(current.pointSize - font.pointSize) < 0.5,
-           current.fontDescriptor.symbolicTraits == font.fontDescriptor.symbolicTraits {
+        if current.fontName == font.fontName, abs(current.pointSize - font.pointSize) < 0.5 {
             return
         }
         titleLabel?.font = font

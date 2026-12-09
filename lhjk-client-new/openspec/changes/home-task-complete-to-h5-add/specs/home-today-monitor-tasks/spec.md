@@ -32,8 +32,8 @@
 
 - **WHEN** 用户点击未完成任务「去完成」
 - **THEN** 打开对应体征 **H5 录入（add）** 页，而非指标展示首页
-- **AND** 优先按字典 `monitorType.name` 跳转：营养补充剂 → `/supplement/add?taskId=`，运动 → `/exercise-food/check-in?taskId=`，用药 → `/medication`；血压/血糖/体重等走对应 H5 add
-- **AND** 字典未同步时再按 value `2…7` 编号兜底；睡眠不跳转
+- **AND** 优先按字典 `monitorType.name` 跳转：营养补充剂 → `/supplement/add?taskId=`，运动 → `/exercise-food/check-in?taskId=`，用药 → `/medication`；血压/血糖/体重等走对应 H5 add；饮食 → `/health/metrics/exercise/home`（不带 `taskId`）
+- **AND** 字典未同步时再按 value `2…7` 与 `9` 编号兜底：`9` 为饮食，打开 `/health/metrics/exercise/home`；睡眠不跳转
 - **AND** 若 `skipUrl` 以 `/` 开头：优先使用；若其为指标首页路径（`/health/metrics/{key}` 无子路径），SHALL 改写为同指标的 `/add` 路径后再跳转
 
 #### Scenario: 失败与空数据

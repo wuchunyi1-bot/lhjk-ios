@@ -52,7 +52,7 @@ H5 hash 路径由 `H5Config` 拼接；饮食运动根路径为 `exercise-food`�
 | 健康档案 | `#/health/record` | — | `/health/record`、`/me/health-profile` |
 | 健康报告 | `#/health/report` | — | `/health/report`、`/health/assessment/report`、`/me/health-report` |
 | 健康报告详情 | `#/health/report/detail` | `id` 必填（报告 id） | `/health/report/detail`、`/me/health-report/detail` |
-| 体检报告单 | `#/medical-reports` | — | `/me/medical-reports`、`/medical-reports`。有报告时先完成系统解锁，再加载该页 |
+| 体检报告单 | `#/medical-reports` | — | `/me/medical-reports`、`/medical-reports`。有报告且手机已设置人脸、指纹或锁屏密码时，先完成系统解锁再加载；都没设置则直接打开 |
 | 体检报告上传 | `#/medical-reports/upload` | `reportId` 可选 | `/me/medical-reports/upload`、`/medical-reports/upload` |
 | 体检报告详情 | `#/medical-reports/detail` | `reportId` 可选；`tab=result` 时打开人工解读 | `/me/medical-reports/detail`、`/medical-reports/detail` |
 | 健康评估 | `#/health-assessment` | — | `/me/health-assessment`、`/health-assessment` |

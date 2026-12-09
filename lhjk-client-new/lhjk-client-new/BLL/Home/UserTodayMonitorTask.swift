@@ -468,6 +468,14 @@ extension UserTodayMonitorTask {
                 defaultDesc: "请完成今日血氧测量并上传数据。",
                 instructions: "保持手指温暖、清洁；测量时保持静止直至读数稳定。"
             )
+        case 9:
+            return .init(
+                iconKey: "diet",
+                shortTitle: "饮食监测",
+                actionRoute: "/health/metrics/exercise/home",
+                defaultDesc: "请完成今日饮食记录并上传数据。",
+                instructions: "如实记录当日饮食，便于健管师评估。"
+            )
         default:
             return .init(
                 iconKey: "pressure",

@@ -241,6 +241,7 @@ final class DictionaryCacheService {
     }
 
     /// 本地 `monitorType.value` 编号兜底（字典未同步时）。睡眠无录入页，不配路由。
+    /// `9` 饮食与字典名称「饮食」相同，进饮食运动首页，不带 `taskId`。
     private static let monitorTaskRoutes: [Int: String] = [
         2: "/health/metrics/blood-pressure/add",
         3: "/exercise-food/check-in",
@@ -248,6 +249,7 @@ final class DictionaryCacheService {
         5: "/health/metrics/blood-sugar/add",
         6: "/health/metrics/temperature/add",
         7: "/health/metrics/spo2/add",
+        9: "/health/metrics/exercise/home",
     ]
 
     private func root(for parent: DictionaryParent) -> SDictionary? {

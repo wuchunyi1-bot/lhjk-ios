@@ -125,8 +125,11 @@ final class HomeViewController: BaseViewController {
         view.addSubview(shelfBar)
         headerBackdrop.snp.makeConstraints {
             $0.top.leading.trailing.equalToSuperview()
-            $0.bottom.equalTo(shelfBar)
+            $0.bottom.equalTo(contentContainer.snp.top).offset(24)
         }
+        contentContainer.backgroundColor = .fdBg
+        contentContainer.layer.cornerRadius = 24
+        contentContainer.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         contentContainer.clipsToBounds = true
         contentContainer.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         contentContainer.setContentHuggingPriority(.defaultLow, for: .vertical)

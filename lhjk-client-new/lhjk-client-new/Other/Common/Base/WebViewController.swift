@@ -1079,6 +1079,13 @@ final class MedicalReportAccessSession {
         defaults.set(true, forKey: storageKey(userId))
     }
 
+    /// 手机没有人脸、指纹，也没有锁屏密码时，系统无法核验本人。
+    func canAuthenticateDeviceOwner() -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error)
+    }
+
     /// 调起系统的人脸、指纹或锁屏密码。取消视为未通过。
     func evaluateDeviceOwner() async -> MedicalReportLockResult {
         let context = LAContext()
@@ -1215,7 +1222,7 @@ final class MedicalReportWebViewController: WebViewController, MedicalReportFlow
             let manage = try await UserService.shared.getUserCenterHealthManage()
             guard !didLeaveFlow else { return }
             setPageIndicatorAnimating(false)
-            if !manage.hasMedicalReports {
+            if !manage.hasMedicalReports || !session.canAuthenticateDeviceOwner() {
                 session.unlock()
                 loadInitialRequest()
                 return
@@ -1258,10 +1265,9 @@ final class MedicalReportWebViewController: WebViewController, MedicalReportFlow
         case .cancelled:
             leave()
         case .unavailable:
-            let action = UIAlertAction(title: "确定", style: .default) { [weak self] _ in
-                self?.leave()
-            }
-            showAlert(title: nil, message: "请先在系统设置中设置锁屏密码", actions: [action])
+            guard !didLeaveFlow else { return }
+            session.unlock()
+            loadInitialRequest()
         case .failed:
             showToastAlert("验证失败") { [weak self] in
                 self?.leave()

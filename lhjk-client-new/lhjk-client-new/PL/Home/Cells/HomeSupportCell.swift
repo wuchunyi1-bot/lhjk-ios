@@ -1,7 +1,7 @@
 import SnapKit
 import UIKit
 
-/// 首页咨询客服条：暖米色渐变底 + 耳机图标 +「咨询客服」+ 右侧电话。
+/// 首页咨询客服条。普通模式用 `home_phone` 整图；长辈模式仍是两张入口卡。
 final class HomeSupportCell: UITableViewCell {
 
     static let reuseID = "HomeSupportCell"
@@ -10,12 +10,10 @@ final class HomeSupportCell: UITableViewCell {
     var onAppointments: (() -> Void)?
 
     private let card = UIControl()
+    private let phoneImage = UIImageView()
     private let seniorRow = UIStackView()
     private var normalBottom: Constraint?
     private var seniorBottom: Constraint?
-    private let bellIcon = UIImageView()
-    private let titleLabel = UILabel()
-    private let chevronIcon = UIImageView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -24,78 +22,24 @@ final class HomeSupportCell: UITableViewCell {
         selectionStyle = .none
 
         card.backgroundColor = .clear
-        card.layer.cornerRadius = 18
-        card.clipsToBounds = true
+        card.accessibilityLabel = "咨询客服"
         card.addTarget(self, action: #selector(tapped), for: .touchUpInside)
         contentView.addSubview(card)
 
-        let gradient = SupportGradientView()
-        gradient.isUserInteractionEnabled = false
-        card.addSubview(gradient)
-        gradient.snp.makeConstraints { $0.edges.equalToSuperview() }
-
-        let iconBox = UIView()
-        iconBox.backgroundColor = .fdPrimarySoft
-        iconBox.layer.cornerRadius = 12
-        iconBox.isUserInteractionEnabled = false
-        bellIcon.image = UIImage(systemName: "headphones")
-        bellIcon.tintColor = .fdPrimary
-        bellIcon.contentMode = .scaleAspectFit
-        bellIcon.isUserInteractionEnabled = false
-        iconBox.addSubview(bellIcon)
-
-        titleLabel.text = "咨询客服"
-        titleLabel.font = .fdFont(ofSize: 15, weight: .bold)
-        titleLabel.textColor = .fdText
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        titleLabel.isUserInteractionEnabled = false
-
-        chevronIcon.image = UIImage(
-            systemName: "phone.fill",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
-        )
-        chevronIcon.tintColor = .fdPrimary
-        chevronIcon.contentMode = .scaleAspectFit
-        chevronIcon.isUserInteractionEnabled = false
-
-        let phoneCircle = UIView()
-        phoneCircle.backgroundColor = .fdPrimarySoft
-        phoneCircle.layer.cornerRadius = 18
-        phoneCircle.isUserInteractionEnabled = false
-        phoneCircle.addSubview(chevronIcon)
-        chevronIcon.snp.makeConstraints { $0.center.equalToSuperview() }
-
-        card.addSubview(iconBox)
-        card.addSubview(titleLabel)
-        card.addSubview(phoneCircle)
+        phoneImage.image = UIImage(named: "home_phone")
+        phoneImage.contentMode = .scaleAspectFit
+        phoneImage.isUserInteractionEnabled = false
+        card.addSubview(phoneImage)
+        phoneImage.snp.makeConstraints { $0.edges.equalToSuperview() }
 
         card.snp.makeConstraints {
             $0.top.equalToSuperview().offset(12)
             $0.leading.trailing.equalToSuperview().inset(16)
             normalBottom = $0.bottom.equalToSuperview().constraint
-            $0.height.equalTo(56)
+            $0.height.equalTo(card.snp.width).multipliedBy(44.0 / 343.0)
         }
         buildSeniorRow()
         applyMode()
-        iconBox.snp.makeConstraints {
-            $0.leading.equalToSuperview().offset(14)
-            $0.centerY.equalToSuperview()
-            $0.size.equalTo(40)
-        }
-        bellIcon.snp.makeConstraints {
-            $0.center.equalToSuperview()
-            $0.size.equalTo(22)
-        }
-        titleLabel.snp.makeConstraints {
-            $0.leading.equalTo(iconBox.snp.trailing).offset(12)
-            $0.centerY.equalToSuperview()
-            $0.trailing.lessThanOrEqualTo(phoneCircle.snp.leading).offset(-8)
-        }
-        phoneCircle.snp.makeConstraints {
-            $0.trailing.equalToSuperview().inset(14)
-            $0.centerY.equalToSuperview()
-            $0.size.equalTo(36)
-        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -168,24 +112,6 @@ final class HomeSupportCell: UITableViewCell {
     @objc private func tapped() { onTap?() }
 
     @objc private func appointmentsTapped() { onAppointments?() }
-}
-
-/// 咨询客服条背景。设计稿暖色渐变 `#FFEFE6` → `#FFF8F3`，135°。
-private final class SupportGradientView: UIView {
-    override class var layerClass: AnyClass { CAGradientLayer.self }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        guard let gradient = layer as? CAGradientLayer else { return }
-        gradient.colors = [
-            UIColor(hexString: "#FFEFE6").cgColor,
-            UIColor(hexString: "#FFF8F3").cgColor
-        ]
-        gradient.startPoint = CGPoint(x: 0, y: 0)
-        gradient.endPoint = CGPoint(x: 1, y: 1)
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 /// 客服电话底部弹层：展示号码并拨打。
