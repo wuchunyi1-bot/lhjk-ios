@@ -50,6 +50,8 @@ final class IMService {
     private var notificationsLoadGeneration = 0
     /// 当前正在看的会话。只在融云前台运行时用来压掉提示音和振动。
     private var foregroundConversationId: String?
+    /// 本进程已经弹过横幅的消息。键是融云 `messageUId`。
+    private var alertedMessageKeys = Set<String>()
 
     /// 是否已完成过会话列表加载，用于避免重复 HTTP 请求
     private var _hasLoadedConversations = false
@@ -167,13 +169,22 @@ final class IMService {
         }
     }
 
-    /// 融云长连接还在时的新消息提醒。进程被杀掉后的 APNs 不走这里。
+    /// 融云长连接还在时的新消息提醒。同一条只弹一次。进程被杀掉后的 APNs 不走这里。
     private func alertIncomingMessage(_ msg: ChatMessage) {
-        guard msg.role != .user, msg.type != .timeMarker else { return }
+        guard msg.role != .user, msg.type != .timeMarker, msg.type != .recall else { return }
+        if msg.isOffLineReplay { return }
         if let sent = msg.sentTime, sent > 0 {
             let ageMs = Date().timeIntervalSince1970 * 1000 - Double(sent)
             if ageMs > 30_000 { return }
         }
+        let keys = alertKeys(for: msg)
+        let alreadyAlerted = withState { () -> Bool in
+            if keys.contains(where: { alertedMessageKeys.contains($0) }) { return true }
+            keys.forEach { alertedMessageKeys.insert($0) }
+            return false
+        }
+        if alreadyAlerted { return }
+
         let soundOn = MessageAlertSettings.soundEnabled
         let vibrationOn = MessageAlertSettings.vibrationEnabled
         guard soundOn || vibrationOn else { return }
@@ -187,8 +198,23 @@ final class IMService {
         postMessageBanner(msg, sound: soundOn, vibration: vibrationOn)
     }
 
-    /// 前台和退后台都走本地通知。前台由 `willPresent` 把横幅画出来。
+    /// 补拉前后本地 id 会变。优先用服务端 `messageUId`，没有时用会话 + 发送时间。
+    private func alertKeys(for msg: ChatMessage) -> [String] {
+        var keys: [String] = []
+        let uid = msg.messageUId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !uid.isEmpty { keys.append(uid) }
+        if let sent = msg.sentTime, sent > 0 {
+            let conversationId = msg.conversationId ?? ""
+            keys.append("\(conversationId)|\(sent)|\(msg.type.rawValue)")
+        }
+        if keys.isEmpty { keys.append(msg.id) }
+        return keys
+    }
+
+    /// 前台和退后台都走本地通知，标题和正文同一套。前台由 `willPresent` 把横幅画出来。
     private func postMessageBanner(_ msg: ChatMessage, sound: Bool, vibration: Bool) {
+        let copy = bannerCopy(for: msg)
+        guard !copy.body.isEmpty else { return }
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             let status = settings.authorizationStatus
             let allowed = status == .authorized || status == .provisional || status == .ephemeral
@@ -202,10 +228,8 @@ final class IMService {
                 return
             }
             let content = UNMutableNotificationContent()
-            let name = msg.senderName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            content.title = name.isEmpty ? "新消息" : name
-            let body = msg.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            content.body = body.isEmpty ? "你收到一条新消息" : body
+            content.title = copy.title
+            content.body = copy.body
             if sound {
                 content.sound = .default
             }
@@ -214,7 +238,7 @@ final class IMService {
             }
             content.userInfo = self.bannerUserInfo(for: msg)
             let request = UNNotificationRequest(
-                identifier: "im-alert-\(msg.id)",
+                identifier: "im-alert-\(self.alertKeys(for: msg)[0])",
                 content: content,
                 trigger: nil
             )
@@ -223,6 +247,94 @@ final class IMService {
                 AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
             }
         }
+    }
+
+    /// 系统提醒：标题是消息类型，描述是详情。普通聊天：标题是发送人，描述是内容。
+    private func bannerCopy(for msg: ChatMessage) -> (title: String, body: String) {
+        if let notice = noticeBannerCopy(for: msg) {
+            return notice
+        }
+        let name = msg.senderName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return (name.isEmpty ? "新消息" : name, chatBannerBody(for: msg))
+    }
+
+    /// 监测、订单这类卡片。标题取 `title`，描述取 `content` / `body`。
+    private func noticeBannerCopy(for msg: ChatMessage) -> (title: String, body: String)? {
+        if msg.type == .text {
+            return jsonNoticeCopy(msg.text)
+        }
+        guard msg.type.isIMProtocolCard || msg.type.isCard else { return nil }
+        let title = firstBannerText(
+            msg.sysNotifyContent?.title,
+            msg.vipContent?.title,
+            msg.serviceCommentContent?.title,
+            msg.checkUserContent?.title,
+            msg.card?.title
+        )
+        let body = firstBannerText(
+            plainNoticeBody(msg.sysNotifyContent?.content),
+            plainNoticeBody(msg.vipContent?.content),
+            plainNoticeBody(msg.serviceCommentContent?.content),
+            plainNoticeBody(msg.checkUserContent?.content),
+            msg.sysNotifyContent?.lastMsgDisplayContent,
+            msg.vipContent?.lastMsgDisplayContent,
+            msg.serviceCommentContent?.lastMsgDisplayContent,
+            msg.checkUserContent?.lastMsgDisplayContent,
+            msg.card?.summary
+        )
+        if let title, let body { return (title, body) }
+        guard let payload = NotificationMessageMapper.payload(from: msg) else { return nil }
+        let payloadTitle = payload.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let payloadBody = payload.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !payloadTitle.isEmpty, !payloadBody.isEmpty else { return nil }
+        return (payloadTitle, payloadBody)
+    }
+
+    /// 文本消息体本身是 `{title, body}` 时，按提醒弹窗展示，不当成一段聊天原文。
+    private func jsonNoticeCopy(_ raw: String?) -> (title: String, body: String)? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard trimmed.hasPrefix("{"),
+              let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        let title = (obj["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let body = ((obj["body"] as? String) ?? (obj["content"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !title.isEmpty, !body.isEmpty else { return nil }
+        return (title, body)
+    }
+
+    private func chatBannerBody(for msg: ChatMessage) -> String {
+        switch msg.type {
+        case .image: return "[图片]"
+        case .voice: return "[语音]"
+        case .file: return "[文件]"
+        case .video: return "[视频]"
+        default:
+            return msg.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        }
+    }
+
+    private func plainNoticeBody(_ raw: String?) -> String? {
+        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !trimmed.isEmpty else { return nil }
+        guard trimmed.hasPrefix("{"),
+              let data = trimmed.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return trimmed
+        }
+        let nested = ((obj["body"] as? String) ?? (obj["content"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return nested.isEmpty ? nil : nested
+    }
+
+    private func firstBannerText(_ parts: String?...) -> String? {
+        for part in parts {
+            let trimmed = part?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return nil
     }
 
     /// 本地横幅点击用。群消息只带会话；单聊/系统消息再带上已经解析出的 route。
@@ -551,6 +663,7 @@ final class IMService {
             notificationConversationId = nil
             notificationConversationType = .ConversationType_PRIVATE
             messagesStore.removeAll()
+            alertedMessageKeys.removeAll()
             _hasLoadedConversations = false
             notificationsLoadGeneration = 0
         }

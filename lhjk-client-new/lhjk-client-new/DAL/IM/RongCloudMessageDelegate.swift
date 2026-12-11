@@ -209,6 +209,9 @@ extension ChatMessage {
         msg.vipContent = vipContent
         msg.serviceCommentContent = serviceCommentContent
         msg.checkUserContent = checkUserContent
+        let uid = rcMessage.messageUId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        msg.messageUId = uid.isEmpty ? nil : uid
+        msg.isOffLineReplay = rcMessage.isOffLine
         return msg
     }
 

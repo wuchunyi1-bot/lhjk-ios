@@ -41,7 +41,9 @@
 - **AND** 详情页**仅预览 1 条**商品履约行（对齐 funde `PREVIEW_LIMIT`，用户要求 1 条）
 - **AND** 卡片底部展示「发货记录（共 X 条） >」，点击跳转 `/orders/shipment-records?orderId=&type=express`
 - **AND** 该行 `shipmentStatus != 2` 时副文案为「商家备货中，预计发货时间 {presetDeliveryTime}」
-- **AND** 该行 `shipmentStatus == 2` 且订单级存在物流公司与单号时展示物流信息并可复制单号
+- **AND** 该行 `shipmentStatus == 2` 时展示本行 `logisticsNumber`，不用订单级单号套到每一行
+- **AND** 公司名展示汉字：本行 `logisticsVendor` 与订单级一致时用 `logisticsChineseName`，否则用物流字典 `1372449897873281024` 按编码查中文名（`value` → `name`），不展示拼音编码，也不再用旧字典 `2081633973934624768`（value 为 1/2/3/4）
+- **AND** 单号完整展示，副文案允许多行换行（常规与长辈模式）；复制的是本行完整单号
 - **AND** 该行 `shipmentStatus == 2`（已发货）时整行可点击，打开 H5 `#/logistics-tracking?shoppingCartId={id}`
 - **AND** `shoppingCartId` 取该行 `shoppingCartPackageDetailList[].id`；`id` 缺失或 `shipmentStatus != 2` 时不可点击
 - **AND** 复制物流单号不触发跳转；自提行（待自提 / 已自提）不可进入物流轨迹页

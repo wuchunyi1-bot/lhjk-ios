@@ -28,8 +28,8 @@ enum DictionaryParent: Int64, CaseIterable {
     case monitorType = 1_677_144_428_066_570_242
     /// 菜谱餐别
     case mealType = 1_386_610_825_011_269_632
-    /// 物流名称
-    case logistics = 2_081_633_973_934_624_768
+    /// 物流名称。value 为 `shunfeng` 这类快递公司编码，name 为中文名。
+    case logistics = 1_372_449_897_873_281_024
     /// 支付方式
     case paymentMethod = 1_372_103_230_904_995_840
     /// 商品套餐单位

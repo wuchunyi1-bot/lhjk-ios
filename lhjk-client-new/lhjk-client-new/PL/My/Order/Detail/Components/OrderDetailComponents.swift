@@ -506,8 +506,10 @@ final class OrderDetailShipmentTaskCardView: UIView, UIGestureRecognizerDelegate
 
         subtitleLabel.font = .fdFont(ofSize: 14, weight: .regular)
         subtitleLabel.textColor = OrderDetailFigma.subtitle
-        subtitleLabel.numberOfLines = 1
-        subtitleLabel.lineBreakMode = .byTruncatingTail
+        subtitleLabel.numberOfLines = 0
+        subtitleLabel.lineBreakMode = .byCharWrapping
+        subtitleLabel.setContentCompressionResistancePriority(.required, for: .vertical)
+        subtitleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         copyButton.setImage(UIImage(named: "order_detail_copy")?.withRenderingMode(.alwaysOriginal), for: .normal)
         copyButton.tintColor = OrderDetailFigma.primaryOrange
@@ -540,10 +542,11 @@ final class OrderDetailShipmentTaskCardView: UIView, UIGestureRecognizerDelegate
             $0.leading.equalTo(nameLabel)
             $0.top.equalTo(nameLabel.snp.bottom).offset(4)
             $0.bottom.equalToSuperview().offset(-14)
+            $0.trailing.lessThanOrEqualTo(copyButton.snp.leading).offset(-4)
         }
         copyButton.snp.makeConstraints {
             $0.leading.equalTo(subtitleLabel.snp.trailing).offset(4)
-            $0.centerY.equalTo(subtitleLabel)
+            $0.top.equalTo(subtitleLabel)
             $0.size.equalTo(14)
             $0.trailing.lessThanOrEqualTo(stampImageView.snp.leading).offset(-4)
         }
@@ -557,12 +560,22 @@ final class OrderDetailShipmentTaskCardView: UIView, UIGestureRecognizerDelegate
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layoutSubviews() {
+        let rightInset: CGFloat = stampImageView.isHidden ? 12 : 64
+        let width = bounds.width - 40 - rightInset - 18
+        if width > 40 {
+            subtitleLabel.preferredMaxLayoutWidth = width
+        }
+        super.layoutSubviews()
+    }
+
     private var trackingNo: String = ""
 
     func configure(
         line: OrderDetailPackageLineBO,
         isPickup: Bool,
-        logisticsSummary: String?
+        orderVendor: String?,
+        orderChineseName: String?
     ) {
         nameLabel.text = line.displayName
 
@@ -572,18 +585,19 @@ final class OrderDetailShipmentTaskCardView: UIView, UIGestureRecognizerDelegate
 
         let secondary = line.logisticsSecondaryText(
             isPickup: isPickup,
-            orderLogisticsSummary: logisticsSummary
+            orderVendor: orderVendor,
+            orderChineseName: orderChineseName
         )
         subtitleLabel.text = secondary
         subtitleLabel.isHidden = (secondary ?? "").isEmpty
 
-        trackingNo = logisticsSummary?.components(separatedBy: "：").last?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        trackingNo = line.logisticsTrackingNumber ?? ""
         let showsCopy = line.isShipped && !trackingNo.isEmpty
         copyButton.isHidden = !showsCopy
         let canOpenTracking = line.logisticsTrackingShoppingCartId(isPickup: isPickup) != nil
         tapGesture.isEnabled = canOpenTracking
         isUserInteractionEnabled = true
+        setNeedsLayout()
     }
 
     @objc private func tapCopy() {
@@ -669,7 +683,8 @@ final class OrderDetailLogisticsView: UIView {
     func configure(
         lines: [OrderDetailPackageLineBO],
         isPickup: Bool,
-        logisticsSummary: String?
+        orderVendor: String?,
+        orderChineseName: String?
     ) {
         titleLabel.text = isPickup ? "自提信息" : "物流信息"
         let totalCount = lines.count
@@ -684,7 +699,8 @@ final class OrderDetailLogisticsView: UIView {
             card.configure(
                 line: line,
                 isPickup: isPickup,
-                logisticsSummary: logisticsSummary
+                orderVendor: orderVendor,
+                orderChineseName: orderChineseName
             )
             card.onCopyTracking = { [weak self] trackingNo in
                 self?.onCopyTracking?(trackingNo)

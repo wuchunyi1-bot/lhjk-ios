@@ -252,6 +252,14 @@ final class OrderDetailViewController: BaseViewController {
         }
         .store(in: &cancellables)
 
+        NotificationCenter.default.publisher(for: DictionaryCacheService.didUpdateNotification)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, let detail = self.viewModel.detail else { return }
+                self.render(detail)
+            }
+            .store(in: &cancellables)
+
         viewModel.load()
     }
 
@@ -321,7 +329,8 @@ final class OrderDetailViewController: BaseViewController {
             expressLogisticsView.configure(
                 lines: detail.logisticsLines,
                 isPickup: false,
-                logisticsSummary: detail.logisticsSummary
+                orderVendor: detail.logisticsVendor,
+                orderChineseName: detail.logisticsChineseName
             )
         }
 
@@ -330,7 +339,8 @@ final class OrderDetailViewController: BaseViewController {
             pickupLogisticsView.configure(
                 lines: detail.logisticsLines,
                 isPickup: true,
-                logisticsSummary: detail.logisticsSummary
+                orderVendor: detail.logisticsVendor,
+                orderChineseName: detail.logisticsChineseName
             )
         }
 

@@ -244,6 +244,10 @@ struct ChatMessage: Identifiable {
     let reply: ReplyMessage?
     /// 融云消息 ID（用于下载媒体等操作），remote 消息未入库时为 -1
     let messageId: Int
+    /// 服务端消息唯一 ID。同一条消息补拉前后本地 id 会变，横幅去重用这个。
+    var messageUId: String? = nil
+    /// 回到前台后融云再交来的补拉，不是长连接刚到的那一次。
+    var isOffLineReplay: Bool = false
 
     // MARK: - 自定义消息内容（非 Codable，fromRongCloud 填充）
 
@@ -297,6 +301,8 @@ extension ChatMessage: Codable {
         extra = try c.decodeIfPresent(String.self, forKey: .extra)
         reply = try c.decodeIfPresent(ReplyMessage.self, forKey: .reply)
         sentTime = try c.decodeIfPresent(Int64.self, forKey: .sentTime)
+        messageUId = nil
+        isOffLineReplay = false
         fileContent = nil
         videoContent = nil
         sysNotifyContent = nil

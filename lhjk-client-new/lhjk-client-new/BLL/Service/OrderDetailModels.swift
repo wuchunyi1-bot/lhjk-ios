@@ -488,10 +488,15 @@ struct OrderDetailPackageLineBO: Decodable {
     let saleFlag: Int?
     /// 是否线下履约商品：1 是，0 否
     let offlineFulfillment: Int?
+    /// 本行物流单号。同一订单里各商品可以不同。
+    let logisticsNumber: String?
+    /// 本行物流公司编码，如 `shunfeng`、`shentong`。
+    let logisticsVendor: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, packageName, commodityName, quantity, billingType, price
         case shipmentStatus, presetDeliveryTime, saleFlag, offlineFulfillment
+        case logisticsNumber, logisticsVendor
     }
 
     init(from decoder: Decoder) throws {
@@ -506,6 +511,8 @@ struct OrderDetailPackageLineBO: Decodable {
         presetDeliveryTime = try c.decodeIfPresent(String.self, forKey: .presetDeliveryTime)
         saleFlag = Self.decodeFlexibleInt(c, key: .saleFlag)
         offlineFulfillment = Self.decodeFlexibleInt(c, key: .offlineFulfillment)
+        logisticsNumber = try c.decodeIfPresent(String.self, forKey: .logisticsNumber)
+        logisticsVendor = try c.decodeIfPresent(String.self, forKey: .logisticsVendor)
     }
 
     /// `saleFlag == 1` 出租；出售及其它值不展示标记
@@ -557,20 +564,63 @@ struct OrderDetailPackageLineBO: Decodable {
         return isShipped ? "order_detail_stamp_shipped" : "order_detail_stamp_pending_ship"
     }
 
+    /// 本行快递单号，去掉空白。复制用这个，不用展示文案截出来的片段。
+    var logisticsTrackingNumber: String? {
+        logisticsNumber?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+    }
+
+    /// 已发货副文案：物流公司中文名 + 本行完整单号。
+    /// 公司名走物流字典 `1372449897873281024`，编码对 `value`，展示 `name`。
+    func shippedLogisticsText(orderVendor: String?, orderChineseName: String?) -> String? {
+        guard let number = logisticsTrackingNumber else { return nil }
+        let vendor = Self.logisticsCompanyDisplayName(
+            code: logisticsVendor,
+            orderVendor: orderVendor,
+            orderChineseName: orderChineseName
+        )
+        return "\(vendor)：\(number)"
+    }
+
     func logisticsSecondaryText(
         isPickup: Bool,
-        orderLogisticsSummary: String?
+        orderVendor: String?,
+        orderChineseName: String?
     ) -> String? {
         if isShipped {
             if isPickup { return nil }
-            let summary = orderLogisticsSummary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return summary.isEmpty ? nil : summary
+            return shippedLogisticsText(orderVendor: orderVendor, orderChineseName: orderChineseName)
         }
         let time = presetDeliveryTime?.nilIfEmpty ?? "--"
         if isPickup {
             return "预计 \(time) 完成备货，可自提"
         }
         return "商家备货中，预计发货时间 \(time)"
+    }
+
+    /// 快递公司编码 → 中文名。与订单是同一家时，优先用接口给的 `logisticsChineseName`。
+    /// 其余按物流字典 `value` 查 `name`。字典未命中时不展示拼音编码。
+    private static func logisticsCompanyDisplayName(
+        code: String?,
+        orderVendor: String?,
+        orderChineseName: String?
+    ) -> String {
+        let lineCode = code?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let orderCode = orderVendor?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let orderName = orderChineseName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
+        if !lineCode.isEmpty,
+           lineCode.caseInsensitiveCompare(orderCode) == .orderedSame,
+           let orderName {
+            return orderName
+        }
+        let dict = DictionaryCacheService.shared
+        if let mapped = dict.label(parent: .logistics, value: lineCode)
+            ?? dict.label(parent: .logistics, value: lineCode.lowercased()) {
+            return mapped
+        }
+        if lineCode.range(of: "\\p{Han}", options: .regularExpression) != nil {
+            return lineCode
+        }
+        return "物流"
     }
 
     private static func billingUnit(_ type: Int?) -> String {

@@ -46,7 +46,7 @@
 | 自提 `shipmentStatus` `1` | 印章「待自提」`order_detail_stamp_pending_pickup` |
 | 自提 `shipmentStatus` `2` | 印章「已自提」`order_detail_stamp_pickuped` |
 | `presetDeliveryTime` | 待发货/待自提副文案 |
-| 订单级 `logisticsChineseName` + `logisticsNumber` | 快递已发货副文案 + 复制按钮 |
+| 商品行 `logisticsVendor` + `logisticsNumber` | 快递已发货副文案。单号用本行；公司名用汉字（与订单同一家时用 `logisticsChineseName`，否则查物流字典 `1372449897873281024`）。副文案可换行 |
 
 自提待履约副文案（`typeOrder == 0` 且 `shipmentStatus != 2`）：`预计 {presetDeliveryTime} 完成备货，可自提`
 

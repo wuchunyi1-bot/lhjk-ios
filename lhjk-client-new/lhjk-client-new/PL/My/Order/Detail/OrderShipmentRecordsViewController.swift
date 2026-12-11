@@ -13,6 +13,7 @@ final class OrderShipmentRecordsViewController: BaseViewController {
     private let emptyView = FDEmptyStateView(style: .page, message: "暂无发货记录")
 
     private var detail: AppOrderDetailBO?
+    private var dictionaryObserver: NSObjectProtocol?
 
     init(orderId: Int64, isPickup: Bool) {
         self.orderId = orderId
@@ -52,7 +53,21 @@ final class OrderShipmentRecordsViewController: BaseViewController {
     }
 
     override func bindViewModel() {
+        dictionaryObserver = NotificationCenter.default.addObserver(
+            forName: DictionaryCacheService.didUpdateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard self?.detail != nil else { return }
+            self?.render()
+        }
         loadData()
+    }
+
+    deinit {
+        if let dictionaryObserver {
+            NotificationCenter.default.removeObserver(dictionaryObserver)
+        }
     }
 
     private func loadData() {
@@ -100,7 +115,6 @@ final class OrderShipmentRecordsViewController: BaseViewController {
 
         scrollView.isHidden = false
         emptyView.isHidden = true
-        let summary = detail.logisticsSummary
         for line in lines {
             let card = OrderDetailCardView()
             let taskView = OrderDetailShipmentTaskCardView()
@@ -108,7 +122,8 @@ final class OrderShipmentRecordsViewController: BaseViewController {
             taskView.configure(
                 line: line,
                 isPickup: isPickup,
-                logisticsSummary: summary
+                orderVendor: detail.logisticsVendor,
+                orderChineseName: detail.logisticsChineseName
             )
             taskView.onCopyTracking = { [weak self] trackingNo in
                 UIPasteboard.general.string = trackingNo

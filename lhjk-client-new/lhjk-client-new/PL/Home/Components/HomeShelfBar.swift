@@ -16,6 +16,7 @@ final class HomeShelfBar: UIView {
         backgroundColor = .fdPrimary
         indicator.backgroundColor = .white
         indicator.layer.cornerRadius = 2
+        indicator.translatesAutoresizingMaskIntoConstraints = false
 
         tabRow.axis = .horizontal
         tabRow.alignment = .fill
@@ -62,6 +63,13 @@ final class HomeShelfBar: UIView {
         return rect
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        // 进窗口时按钮会再刷一次长辈字号，第一次 layout 的横线会停在旧位置。
+        setNeedsLayout()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         placeIndicator()
@@ -74,14 +82,20 @@ final class HomeShelfBar: UIView {
     }
 
     /// 横线跟在选中文字下面，不贴页签底边。18×4，与文字间距 1pt。
+    /// 文字在按钮里垂直居中。不用 titleLabel 的框：刚进页面时它还是系统默认字号的尺寸。
     private func placeIndicator() {
+        tabRow.layoutIfNeeded()
         guard let button = buttons[selectedShelf] else { return }
-        button.layoutIfNeeded()
-        guard let title = button.titleLabel, title.bounds.width > 1 else { return }
-        let titleFrame = title.convert(title.bounds, to: self)
+        let buttonFrame = button.convert(button.bounds, to: self)
+        guard buttonFrame.width > 1, buttonFrame.height > 1 else { return }
+        let font = button.shelfTitleFont
+        let textMaxY = buttonFrame.midY + ceil(font.lineHeight) / 2
         let size = CGSize(width: 18, height: 4)
+        let maxCenterY = bounds.height - size.height / 2
+        let centerY = min(textMaxY + 1 + size.height / 2, maxCenterY)
         indicator.bounds.size = size
-        indicator.center = CGPoint(x: titleFrame.midX, y: titleFrame.maxY + 1 + size.height / 2)
+        indicator.center = CGPoint(x: buttonFrame.midX, y: centerY)
+        bringSubviewToFront(indicator)
     }
 
     /// 选中与未选中都是 16pt，只改字重。
@@ -108,15 +122,29 @@ private final class ShelfTabButton: UIButton {
         didSet { applyShelfFont() }
     }
 
+    var shelfTitleFont: UIFont {
+        usesSelectedStyle
+            ? .fdFont(ofSize: 16, weight: .medium)
+            : .fdFont(ofSize: 16, weight: .regular)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         applyShelfFont()
+        alignTitleToAppliedFont()
+    }
+
+    /// 系统按钮按默认字号排好文字后再被改成 16/20pt，框还是小的。按实际字号重新居中。
+    private func alignTitleToAppliedFont() {
+        guard let titleLabel, bounds.width > 1 else { return }
+        let size = titleLabel.intrinsicContentSize
+        guard size.width > 1, size.height > 1 else { return }
+        titleLabel.bounds = CGRect(origin: .zero, size: size)
+        titleLabel.center = CGPoint(x: bounds.midX, y: bounds.midY)
     }
 
     private func applyShelfFont() {
-        let font: UIFont = usesSelectedStyle
-            ? .fdFont(ofSize: 16, weight: .medium)
-            : .fdFont(ofSize: 16, weight: .regular)
+        let font = shelfTitleFont
         guard let current = titleLabel?.font else {
             titleLabel?.font = font
             return
