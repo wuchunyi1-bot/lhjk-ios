@@ -48,10 +48,26 @@ final class DailyTaskCardView: UIView {
     private let timeTitleLabel = DailyTaskCardView.kvTitleLabel("计划时间")
     private let timeValueLabel = DailyTaskCardView.kvValueLabel()
 
+    private let instructionBox: UIView = {
+        let v = UIView()
+        v.backgroundColor = .fdBg2
+        v.layer.cornerRadius = 8
+        v.clipsToBounds = true
+        return v
+    }()
+
+    private let instructionTitleLabel: UILabel = {
+        let l = UILabel()
+        l.font = .fdFont(ofSize: 14, weight: .medium)
+        l.textColor = .fdText
+        l.numberOfLines = 0
+        return l
+    }()
+
     private let instructionsLabel: UILabel = {
         let l = UILabel()
         l.font = .fdFont(ofSize: 14, weight: .regular)
-        l.textColor = UIColor(hexString: "#A6ACB8")
+        l.textColor = .fdText
         l.numberOfLines = 0
         return l
     }()
@@ -113,19 +129,22 @@ final class DailyTaskCardView: UIView {
             make.bottom.equalToSuperview().offset(-12)
         }
 
-        if let instructions = task.instructions?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !instructions.isEmpty {
-            instructionsLabel.text = instructions.hasPrefix("监测说明")
-                ? instructions
-                : "监测说明：\n\(instructions)"
-            instructionsLabel.isHidden = false
-            instructionsBottomConstraint?.activate()
-            innerBottomConstraint?.deactivate()
-        } else {
+        let heading = task.instructionTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let body = task.instructions?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if body.isEmpty {
+            instructionTitleLabel.text = nil
             instructionsLabel.text = nil
-            instructionsLabel.isHidden = true
+            instructionBox.isHidden = true
             instructionsBottomConstraint?.deactivate()
             innerBottomConstraint?.activate()
+        } else {
+            instructionTitleLabel.text = heading
+            instructionTitleLabel.isHidden = heading.isEmpty
+            instructionsLabel.text = body
+            instructionsLabel.isHidden = false
+            instructionBox.isHidden = false
+            instructionsBottomConstraint?.activate()
+            innerBottomConstraint?.deactivate()
         }
 
         applyStyle(done: task.done)
@@ -178,7 +197,7 @@ final class DailyTaskCardView: UIView {
             $0.edges.equalToSuperview().inset(UIEdgeInsets(top: 2, left: 6, bottom: 2, right: 6))
         }
 
-        instructionsLabel.isUserInteractionEnabled = false
+        instructionBox.isUserInteractionEnabled = false
         innerCard.isUserInteractionEnabled = false
 
         actionButton.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
@@ -192,8 +211,16 @@ final class DailyTaskCardView: UIView {
         addSubview(headerRow)
         addSubview(cornerImageView)
         addSubview(innerCard)
-        addSubview(instructionsLabel)
+        addSubview(instructionBox)
         addSubview(actionButton)
+
+        let instructionStack = UIStackView(arrangedSubviews: [instructionTitleLabel, instructionsLabel])
+        instructionStack.axis = .vertical
+        instructionStack.spacing = 8
+        instructionBox.addSubview(instructionStack)
+        instructionStack.snp.makeConstraints {
+            $0.edges.equalToSuperview().inset(12)
+        }
 
         innerCard.addSubview(periodTitleLabel)
         innerCard.addSubview(periodValueLabel)
@@ -250,16 +277,16 @@ final class DailyTaskCardView: UIView {
             make.trailing.equalToSuperview().inset(12)
         }
 
-        instructionsLabel.snp.makeConstraints { make in
+        instructionBox.snp.makeConstraints { make in
             make.top.equalTo(innerCard.snp.bottom).offset(12)
-            make.leading.trailing.equalToSuperview().inset(16)
+            make.leading.trailing.equalToSuperview().inset(12)
         }
 
         actionButton.snp.makeConstraints { make in
             make.leading.trailing.equalToSuperview().inset(12)
             make.height.equalTo(44)
             make.bottom.equalToSuperview().offset(-12)
-            instructionsBottomConstraint = make.top.equalTo(instructionsLabel.snp.bottom).offset(16).constraint
+            instructionsBottomConstraint = make.top.equalTo(instructionBox.snp.bottom).offset(16).constraint
             innerBottomConstraint = make.top.equalTo(innerCard.snp.bottom).offset(16).constraint
         }
         innerBottomConstraint?.deactivate()

@@ -66,7 +66,10 @@
 - **WHEN** `pointsTotal > 0`
 - **THEN** 展示「今日积分」`pointsEarned/pointsTotal`
 - **WHEN** `monitorSpecification` 非空
-- **THEN** 详情「监测说明」优先使用该字段，否则使用本地 type 默认文案
+- **THEN** 详情说明块正文用该字段，标题用接口 `title`（如「本餐食谱」）
+- **AND** 不再写死「监测说明」
+- **AND** `title` 为空时不展示标题，只展示正文
+- **AND** `monitorSpecification` 为空时整块不展示，包括 `title`
 
 #### Scenario: 失败与空数据
 

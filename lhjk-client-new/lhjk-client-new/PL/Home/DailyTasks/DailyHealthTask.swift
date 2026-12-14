@@ -20,6 +20,9 @@ struct DailyHealthTask: Equatable {
     /// 字典 `monitorType.value`，用于「去完成」路由匹配与日志
     let monitorType: Int?
     let detailRows: [Row]
+    /// 说明区块标题，接口 `title`（如「本餐食谱」）。正文为空时不展示。
+    let instructionTitle: String?
+    /// 说明正文，接口 `monitorSpecification`
     let instructions: String?
     let completedAt: String?
     /// 计划时段（详情页「计划时段」行，直接取接口 `mealTypeName`）
@@ -47,6 +50,7 @@ struct DailyHealthTask: Equatable {
         actionRoute: String,
         monitorType: Int? = nil,
         detailRows: [Row],
+        instructionTitle: String? = nil,
         instructions: String?,
         completedAt: String?,
         planPeriod: String? = nil,
@@ -67,6 +71,7 @@ struct DailyHealthTask: Equatable {
         self.actionRoute = actionRoute
         self.monitorType = monitorType
         self.detailRows = detailRows
+        self.instructionTitle = instructionTitle
         self.instructions = instructions
         self.completedAt = completedAt
         self.planPeriod = planPeriod

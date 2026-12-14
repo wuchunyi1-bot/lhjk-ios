@@ -32,7 +32,9 @@ struct UserTodayMonitorTask: Decodable, Equatable {
     let taskNumber: Int?
     /// 消息提醒开关：1 开启 / 0 关闭
     let remindSwitch: Int?
-    /// 监测说明；空则详情页不展示该块
+    /// 说明区块标题，如「本餐食谱」。仅当 `monitorSpecification` 非空时展示。
+    let title: String?
+    /// 说明正文。为空时详情页不展示说明块，包括 `title`。
     let monitorSpecification: String?
     /// 完成一次**本条**任务可获得的积分（任务行角标）
     let quantity: Int?
@@ -47,7 +49,7 @@ struct UserTodayMonitorTask: Decodable, Equatable {
         case taskId, taskName, isComplete, monitorTime, monitorValue
         case type, mealType, mealTypeName, userId, schemeId, doctorId, sessionId, hospitalId
         case createTime, timeStamp, skipUrl
-        case completeTaskNumber, taskNumber, remindSwitch, monitorSpecification
+        case completeTaskNumber, taskNumber, remindSwitch, title, monitorSpecification
         case quantity, pointsEarned, pointsTotal
     }
 
@@ -74,6 +76,7 @@ struct UserTodayMonitorTask: Decodable, Equatable {
         completeTaskNumber = Self.decodeFlexibleInt(c, key: .completeTaskNumber)
         taskNumber = Self.decodeFlexibleInt(c, key: .taskNumber)
         remindSwitch = Self.decodeFlexibleInt(c, key: .remindSwitch)
+        title = Self.decodeFlexibleString(c, key: .title)
         monitorSpecification = Self.decodeFlexibleString(c, key: .monitorSpecification)
         quantity = Self.decodeFlexibleInt(c, key: .quantity)
         pointsEarned = Self.decodeFlexibleInt(c, key: .pointsEarned)
@@ -147,6 +150,9 @@ extension UserTodayMonitorTask {
             rows.append(.init(label: "监测值", value: v))
         }
 
+        let instructionTitle = self.title?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .nilIfEmpty
         let instructions = monitorSpecification?
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .nilIfEmpty
@@ -174,6 +180,7 @@ extension UserTodayMonitorTask {
             actionRoute: resolvedActionRoute(),
             monitorType: type,
             detailRows: rows,
+            instructionTitle: instructionTitle,
             instructions: instructions,
             completedAt: done ? (createTime ?? monitorTime) : nil,
             planPeriod: planPeriod,

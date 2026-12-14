@@ -47,7 +47,8 @@
 | `skipUrl` | string | 若为 App 内 path（以 `/` 开头）优先作 `actionRoute` |
 | `completeTaskNumber` / `taskNumber` | int32 | `taskNumber > 1` 时 detailRows「今日进度」+ 首页 tag |
 | `remindSwitch` | int32 | 解码保留 |
-| `monitorSpecification` | string | 详情「监测说明」（优先于本地默认文案） |
+| `title` | string | 详情说明块标题（如「本餐食谱」）。仅当 `monitorSpecification` 非空时展示；空则不展示标题，不再写死「监测说明」 |
+| `monitorSpecification` | string | 详情说明正文。为空时整块不展示，包括 `title` |
 | `quantity` | int32 | 完成**单条**任务可获得的积分（任务行 `home_task_goal` 角标） |
 | `pointsEarned` | int32 | **该 `type` 当天已获得积分**（同 type 多条相同，已含日上限；不是单条完成分） |
 | `pointsTotal` | int32 | **该 `type` 当天积分上限**；`> 0` 时 detailRows「今日积分」+ 首页 tag |
